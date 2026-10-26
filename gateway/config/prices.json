@@ -2,5 +2,15 @@
   "gpt-4o": 0.0025,
   "gpt-4o-mini": 0.00015,
   "claude-3-5-sonnet": 0.003,
-  "claude-3-5-haiku": 0.0008
+  "claude-3-5-haiku": 0.0008,
+  "ollama/llama3.2": 0.0,
+  "ollama/llama3.1": 0.0,
+  "ollama/mistral": 0.0,
+  "ollama/qwen2.5": 0.0,
+  "ollama/phi3": 0.0,
+  "ollama/codellama": 0.0,
+  "openrouter/meta-llama/llama-3.3-70b-instruct:free": 0.0,
+  "openrouter/google/gemini-2.0-flash-exp:free": 0.0,
+  "openrouter/mistralai/mistral-7b-instruct:free": 0.0,
+  "openrouter/qwen/qwen-2.5-72b-instruct:free": 0.0
 }

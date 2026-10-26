@@ -15,11 +15,11 @@ import fakeredis
 import redis
 from redis import asyncio as aioredis
 
-from gateway import auth, billing, keys, main, metering, rate_limit
+from gateway import auth, billing, keys, main, metering, models, rate_limit
 from gateway.main import app
 
 # Modules that expose a `get_redis_client` dependency to FastAPI.
-DEPENDENCY_MODULES = (auth, keys, metering, rate_limit)
+DEPENDENCY_MODULES = (auth, keys, metering, models, rate_limit)
 
 # Module-level clients built at import time, holding a live host connection.
 CLIENT_GLOBALS = (auth, keys, rate_limit, main, billing)

@@ -1,0 +1,74 @@
+{
+  "models": [
+    {
+      "model_id": "ollama/llama3.2",
+      "display_name": "Llama 3.2 3B (local)",
+      "provider_id": "ollama",
+      "input_cost_per_1k": 0.0,
+      "output_cost_per_1k": 0.0
+    },
+    {
+      "model_id": "ollama/llama3.1",
+      "display_name": "Llama 3.1 8B (local)",
+      "provider_id": "ollama",
+      "input_cost_per_1k": 0.0,
+      "output_cost_per_1k": 0.0
+    },
+    {
+      "model_id": "ollama/mistral",
+      "display_name": "Mistral 7B (local)",
+      "provider_id": "ollama",
+      "input_cost_per_1k": 0.0,
+      "output_cost_per_1k": 0.0
+    },
+    {
+      "model_id": "ollama/qwen2.5",
+      "display_name": "Qwen 2.5 7B (local)",
+      "provider_id": "ollama",
+      "input_cost_per_1k": 0.0,
+      "output_cost_per_1k": 0.0
+    },
+    {
+      "model_id": "ollama/phi3",
+      "display_name": "Phi-3 Mini (local)",
+      "provider_id": "ollama",
+      "input_cost_per_1k": 0.0,
+      "output_cost_per_1k": 0.0
+    },
+    {
+      "model_id": "ollama/codellama",
+      "display_name": "CodeLlama 7B (local)",
+      "provider_id": "ollama",
+      "input_cost_per_1k": 0.0,
+      "output_cost_per_1k": 0.0
+    },
+    {
+      "model_id": "openrouter/meta-llama/llama-3.3-70b-instruct:free",
+      "display_name": "Llama 3.3 70B (free tier)",
+      "provider_id": "openrouter",
+      "input_cost_per_1k": 0.0,
+      "output_cost_per_1k": 0.0
+    },
+    {
+      "model_id": "openrouter/google/gemini-2.0-flash-exp:free",
+      "display_name": "Gemini 2.0 Flash (free tier)",
+      "provider_id": "openrouter",
+      "input_cost_per_1k": 0.0,
+      "output_cost_per_1k": 0.0
+    },
+    {
+      "model_id": "openrouter/mistralai/mistral-7b-instruct:free",
+      "display_name": "Mistral 7B Instruct (free tier)",
+      "provider_id": "openrouter",
+      "input_cost_per_1k": 0.0,
+      "output_cost_per_1k": 0.0
+    },
+    {
+      "model_id": "openrouter/qwen/qwen-2.5-72b-instruct:free",
+      "display_name": "Qwen 2.5 72B Instruct (free tier)",
+      "provider_id": "openrouter",
+      "input_cost_per_1k": 0.0,
+      "output_cost_per_1k": 0.0
+    }
+  ]
+}

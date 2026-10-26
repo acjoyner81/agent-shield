@@ -32,6 +32,11 @@ from gateway.billing import router as billing_router
 from gateway.metering import router as metering_router
 from gateway.dependencies import verify_tenant_quota
 from gateway.keys import router as keys_router
+from gateway.models import (
+    default_model_for,
+    registry_model,
+    router as models_router,
+)
 from gateway.mcp_client import (
     McpConfigurationError,
     McpToolError,
@@ -86,10 +91,12 @@ app.include_router(webhook_router, tags=["webhooks"])
 app.include_router(billing_router)
 app.include_router(metering_router)
 app.include_router(keys_router)
+app.include_router(models_router)
 # API aliases served to the Angular portal (nginx forwards /api/ unchanged)
 app.include_router(billing_router, prefix="/api")
 app.include_router(metering_router, prefix="/api")
 app.include_router(keys_router, prefix="/api")
+app.include_router(models_router, prefix="/api")
 r = redis.Redis.from_url(settings.redis_url, decode_responses=True)
 
 API_KEY_NAME = "X-Tenant-API-Key"
@@ -107,7 +114,7 @@ TENANT_CONFIG = {
 class LLMRequest(BaseModel):
     prompt: Optional[str] = None
     messages: list[dict] = []
-    model: str = "gpt-4o"
+    model: Optional[str] = None
     temperature: float = 0.7
 
     model_config = ConfigDict(
@@ -115,10 +122,10 @@ class LLMRequest(BaseModel):
             "examples": [
                 {
                     "summary": "Simple prompt",
-                    "description": "Single turn request using the prompt shorthand.",
+                    "description": "Single turn request. Omit `model` to use the tenant default.",
                     "value": {
                         "prompt": "Summarize yesterday's support tickets",
-                        "model": "gpt-4o",
+                        "model": "ollama/llama3.2",
                         "temperature": 0.7,
                     },
                 },
@@ -130,7 +137,7 @@ class LLMRequest(BaseModel):
                             {"role": "system", "content": "You are a support assistant."},
                             {"role": "user", "content": "Summarize ticket 4471."},
                         ],
-                        "model": "gpt-4o",
+                        "model": "ollama/llama3.2",
                         "temperature": 0.2,
                     },
                 },
@@ -579,6 +586,10 @@ def custom_openapi():
         "/v1/telemetry/redrive",
         "/v1/billing/webhook",
         "/v1/webhooks/stripe",
+        # The free model catalog is a portal control-plane surface, not part of
+        # the six-route machine contract (Spec 0012 AC-5).
+        "/v1/models",
+        "/v1/models/default",
     }
     
     paths = openapi_schema.get("paths", {})
@@ -1001,7 +1012,8 @@ async def process_llm_request(
         )
     )
     tenant_info = verify_rate_limit_and_auth(tenant_id)
-    cache_input = f"{tenant_id}:{payload.model}:{payload.temperature}:{effective_prompt}"
+    model = payload.model or default_model_for(tenant_id, r)
+    cache_input = f"{tenant_id}:{model}:{payload.temperature}:{effective_prompt}"
     cache_key = f"cache:{hashlib.sha256(cache_input.encode()).hexdigest()}"
     cached_response = r.get(cache_key)
     if cached_response:
@@ -1009,10 +1021,16 @@ async def process_llm_request(
             "source": "semantic_cache",
             "cost_usd": 0.0,
             "tenant_id": tenant_id,
+            "model": model,
             "response": json.loads(cached_response),
         }
 
-    calculated_cost = 0.003
+    mock_tokens = 150
+    # Catalog models are free by construction; an explicit paid model still
+    # prices from the rate card so the usage summary stays truthful.
+    calculated_cost = (
+        0.0 if registry_model(model) is not None else estimate_cost_usd(model, mock_tokens)
+    )
     budget_key = f"budget:{tenant_id}:{time.strftime('%Y-%m-%d', time.gmtime())}"
     current_spend = float(r.get(budget_key) or 0.0)
     max_budget = float(tenant_info["daily_budget_usd"])
@@ -1031,7 +1049,7 @@ async def process_llm_request(
 
     mock_llm_response = {
         "text": f"Processed query: '{effective_prompt}'",
-        "tokens_used": 150,
+        "tokens_used": mock_tokens,
     }
     r.incrbyfloat(budget_key, calculated_cost)
     r.expire(budget_key, 86400)
@@ -1056,7 +1074,7 @@ async def process_llm_request(
             tenant_id=tenant_id,
             input_tokens=0,
             output_tokens=tokens_used,
-            model=payload.model,
+            model=model,
             redis_client=r,
         )
     except Exception as e:
@@ -1066,5 +1084,6 @@ async def process_llm_request(
         "source": "llm_execution",
         "cost_usd": calculated_cost,
         "tenant_id": tenant_id,
+        "model": model,
         "response": mock_llm_response,
     }
