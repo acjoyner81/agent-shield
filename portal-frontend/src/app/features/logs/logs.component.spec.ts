@@ -1,6 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController } from '@angular/common/http/testing';
+import { By } from '@angular/platform-browser';
+import { AgGridAngular } from 'ag-grid-angular';
 import { provideRouter } from '@angular/router';
 import type { ColDef } from 'ag-grid-community';
 
@@ -147,6 +150,52 @@ describe('Observability audit stream', () => {
     it('sums only the rows that carry a cost', () => {
       telemetry.logs.set([{ ...REQUEST, costUsd: 0.0025 }, KEY_ROTATION]);
       expect(telemetry.totalSpend()).toBe(0.0025);
+    });
+  });
+
+  describe('the scope control', () => {
+    it('states the tenant scope instead of offering a dead tenant dropdown', () => {
+      // The toolbar used to show `All tenants ⌄` in a plain button with no
+      // handler. The caret promised a menu, and the label was false: the
+      // gateway filters the log feed to the authenticated tenant, so no
+      // cross-tenant view was ever possible.
+      const fixture = TestBed.createComponent(LogsComponent);
+      fixture.detectChanges();
+      TestBed.inject(HttpTestingController).expectOne('/api/v1/telemetry/logs').flush([]);
+
+      const element = fixture.nativeElement as HTMLElement;
+      expect(element.textContent).toContain('Scoped to your tenant');
+      expect(element.textContent).not.toContain('All tenants');
+      expect(element.querySelector('button.select-button')).toBeNull();
+    });
+  });
+
+  describe('the toolbar search', () => {
+    it('filters the grid as the user types', () => {
+      // The input was decoration: no handler, no binding, so typing changed
+      // nothing. Quick filter matches every column, which is what the
+      // placeholder promises (events, tenants, traces).
+      const fixture = TestBed.createComponent(LogsComponent);
+      fixture.detectChanges();
+      TestBed.inject(HttpTestingController)
+        .expectOne('/api/v1/telemetry/logs')
+        .flush([REQUEST, KEY_ROTATION]);
+      fixture.detectChanges();
+
+      const grid = fixture.debugElement.query(By.directive(AgGridAngular))
+        .componentInstance as AgGridAngular;
+      expect(grid.api.getDisplayedRowCount()).toBe(2);
+
+      const input = (fixture.nativeElement as HTMLElement).querySelector(
+        '.toolbar-search input',
+      ) as HTMLInputElement;
+      input.value = 'revoke';
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+
+      expect(fixture.componentInstance.filterText()).toBe('revoke');
+      expect(grid.quickFilterText).toBe('revoke');
+      expect(grid.api.getDisplayedRowCount()).toBe(1);
     });
   });
 });

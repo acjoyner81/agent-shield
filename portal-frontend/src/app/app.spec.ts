@@ -43,6 +43,18 @@ describe('App', () => {
     expect(compiled.querySelector('.workspace-switch strong')?.textContent).toContain('AgentShield Enterprise');
   });
 
+  it('shows the workspace as an identity block, not a dropdown', () => {
+    // The card carried a `⌄` chevron but had no menu: one session is one
+    // tenant, so there is nothing to switch. The chevron promised a control
+    // that did not exist.
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+
+    expect(compiled.querySelector('.workspace-switch .chevron')).toBeNull();
+    expect(compiled.querySelector('.workspace-switch')?.textContent).not.toContain('⌄');
+  });
+
   describe('the shell health line', () => {
     it('does not claim health before the first poll lands', () => {
       const fixture = TestBed.createComponent(App);
