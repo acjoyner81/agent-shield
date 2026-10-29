@@ -160,9 +160,11 @@ function extractMessage(detail: unknown, kind: GatewayErrorKind): string {
       return joined;
     }
   }
-  if (isDevelopment()) {
+  if (isDevelopment() && !(isRecord(detail) && 'isTrusted' in detail)) {
     // Naming the keys is what makes a new body shape noticeable in development
-    // instead of silently rendering the generic copy forever.
+    // instead of silently rendering the generic copy forever. Network-level
+    // failures (connection reset, timeout) arrive as an Event rather than a
+    // parsed body, so they carry `isTrusted` and are not a new body shape.
     const seen = isRecord(detail) ? Object.keys(detail).join(', ') : typeof detail;
     console.warn(`[gateway-error] unrecognised detail shape for ${kind}: ${seen}`);
   }

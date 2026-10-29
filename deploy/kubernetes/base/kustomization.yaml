@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: agentshield
+resources:
+  - configmap.yaml
+  - secret.yaml
+  - redis.yaml
+  - gateway-python.yaml
+  - gateway-java.yaml
+  - mcp-server.yaml
+  - portal.yaml
+  - splunk.yaml
+  - tripwire.yaml
+  - routes.yaml
+  - servicemonitor.yaml
+  - prometheus-rules.yaml

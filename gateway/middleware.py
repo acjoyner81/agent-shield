@@ -11,6 +11,7 @@ from gateway.telemetry import (
     emit_rate_limit_exceeded,
     emit_token_usage,
 )
+from gateway.metrics import record_request
 
 # Infrastructure probes and schema routes are not tenant API traffic. Emitting a
 # request.completed for them would stamp an "unknown"-tenant row onto the per
@@ -57,8 +58,17 @@ class TelemetryMiddleware(BaseHTTPMiddleware):
             status_code = response.status_code
             return response
         finally:
+            latency = (time.perf_counter() - start)
             if not request.url.path.startswith(self.excluded_prefixes):
-                self._emit(request, status_code, (time.perf_counter() - start) * 1000)
+                self._emit(request, status_code, latency * 1000)
+                path = request.url.path
+                route = request.scope.get("route")
+                if route is not None and getattr(route, "path", None):
+                    path = route.path
+                try:
+                    record_request(request.method, path, status_code, latency)
+                except Exception:
+                    pass
 
     def _emit(self, request: Request, status_code: int, latency_ms: float) -> None:
         trace_id, span_id = _trace_ids(request)

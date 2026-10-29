@@ -61,6 +61,15 @@ export interface ServiceHealthResponse {
 }
 
 /** Dashboard poll cadence (Spec 0011 AC-5). */
+/** Human readable roles for the gateway processes reported by the health API. */
+export function serviceDisplayName(name: string): string {
+  switch (name) {
+    case 'gateway': return 'Python LLM gateway';
+    case 'gateway-java': return 'Java edge gateway';
+    default: return name;
+  }
+}
+
 export const AUTO_REFRESH_INTERVAL_MS = 60000;
 
 @Injectable({ providedIn: 'root' })

@@ -7,13 +7,15 @@ import os
 import re
 import time
 import uuid
+from contextlib import asynccontextmanager
+
 import httpx
 from typing import Annotated, Optional
 from datetime import datetime, timezone
 
 import redis
 from redis import asyncio as aioredis
-from fastapi import Depends, FastAPI, HTTPException, Header, Query, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Header, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict
 
 from config.settings import settings
@@ -32,6 +34,7 @@ from gateway.billing import router as billing_router
 from gateway.metering import router as metering_router
 from gateway.dependencies import verify_tenant_quota
 from gateway.keys import router as keys_router
+from gateway.routers.help_assistant import router as help_assistant_router
 from gateway.models import (
     default_model_for,
     registry_model,
@@ -43,6 +46,8 @@ from gateway.mcp_client import (
     call_mcp_tool,
     tool_result_text,
 )
+from gateway.tenants import read_tenant_config, seed_dev_tenant
+from gateway.metrics import render_metrics
 from config.guardrails.scanner import scan_prompt_injection
 
 API_DESCRIPTION = """
@@ -71,6 +76,16 @@ Cost fields on `/v1/usage/summary` are populated only for a principal holding
 `billing:admin`.
 """
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Seed the development tenant so a fresh Redis starts with a known record."""
+    try:
+        seed_dev_tenant(r)
+    except Exception:
+        logger.warning("could not seed the development tenant", exc_info=True)
+    yield
+
+
 app = FastAPI(
     title="AgentShield Enterprise API Gateway",
     version="1.0.0",
@@ -78,6 +93,7 @@ app = FastAPI(
     dependencies=[Depends(verify_rate_limit)],
     openapi_url="/openapi.json",
     docs_url="/docs",
+    lifespan=lifespan,
 )
 
 # One request.completed event per served request, attributed to the tenant the
@@ -91,11 +107,13 @@ app.include_router(webhook_router, tags=["webhooks"])
 app.include_router(billing_router)
 app.include_router(metering_router)
 app.include_router(keys_router)
+app.include_router(help_assistant_router)
 app.include_router(models_router)
 # API aliases served to the Angular portal (nginx forwards /api/ unchanged)
 app.include_router(billing_router, prefix="/api")
 app.include_router(metering_router, prefix="/api")
 app.include_router(keys_router, prefix="/api")
+app.include_router(help_assistant_router, prefix="/api")
 app.include_router(models_router, prefix="/api")
 r = redis.Redis.from_url(settings.redis_url, decode_responses=True)
 
@@ -174,11 +192,45 @@ class TelemetryPayload(BaseModel):
 
 
 def verify_rate_limit_and_auth(tenant_id: str) -> dict[str, object]:
-    # Find tenant config by ID instead of API key
-    tenant = next((v for k, v in TENANT_CONFIG.items() if v["tenant_id"] == tenant_id), None)
-    if tenant is None:
+    """Return the tenant's limits from its Redis record, with a dev fallback.
+
+    Self serve tenants exist only in Redis, so the static dictionary can no
+    longer be the gate. `tenant_alpha` and `tenant_beta` stay in the dictionary
+    as the local development fallback when no record is present.
+    """
+    stored = read_tenant_config(r, tenant_id)
+    static = next(
+        (v for v in TENANT_CONFIG.values() if v["tenant_id"] == tenant_id), None
+    )
+    if stored:
+        # A record created by an older feature can hold only a default model.
+        # Missing limit fields fall back to the static development entry so
+        # `tenant_alpha` keeps 60 RPM and 50 dollars (Spec 0016 AC-9).
+        rpm = stored.get("rate_limit_rpm")
+        budget = stored.get("daily_budget_usd")
+        return {
+            "tenant_id": tenant_id,
+            "rate_limit_rpm": int(
+                float(
+                    rpm
+                    if rpm is not None
+                    else (static or {}).get(
+                        "rate_limit_rpm", settings.default_free_rpm
+                    )
+                )
+            ),
+            "daily_budget_usd": float(
+                budget
+                if budget is not None
+                else (static or {}).get(
+                    "daily_budget_usd", settings.default_daily_budget_usd
+                )
+            ),
+        }
+
+    if static is None:
         raise HTTPException(status_code=403, detail="Tenant not registered in system")
-    return tenant
+    return static
 
 
 def get_trace_context(traceparent: Optional[str] = Header(None)) -> str:
@@ -193,6 +245,18 @@ def get_trace_context(traceparent: Optional[str] = Header(None)) -> str:
 @app.get("/health", include_in_schema=False)
 async def health() -> dict[str, str]:
     return {"status": "ok", "service": "gateway"}
+
+
+@app.get("/metrics", include_in_schema=False)
+async def metrics() -> Response:
+    body, content_type = render_metrics()
+    return Response(content=body, media_type=content_type)
+
+
+@app.get("/api/v1/metrics", include_in_schema=False)
+async def metrics_alias() -> Response:
+    body, content_type = render_metrics()
+    return Response(content=body, media_type=content_type)
 
 
 MCP_HEALTH_URL = os.getenv("MCP_HEALTH_URL", "http://mcp-server:8081/health")
@@ -696,11 +760,31 @@ def _media_examples(resolved: tuple[str, bool], schemas: dict) -> dict:
 
 
 def _referenced_component_names(schema: dict) -> set[str]:
-    """Collect every component schema name still reachable from the published paths."""
-    blob = json.dumps(
-        {"paths": schema.get("paths", {}), "securitySchemes": schema.get("components", {}).get("securitySchemes", {})}
-    )
-    return set(re.findall(r"#/components/schemas/([A-Za-z0-9_.\-]+)", blob))
+    """Collect every component schema name still reachable from the published paths.
+
+    Component schemas can reference other component schemas (for example
+    HTTPValidationError references ValidationError), so the reachability check
+    must follow those links transitively. Otherwise a schema that is only
+    referenced from another schema is wrongly pruned, which leaves a dangling
+    $ref and breaks OpenAPI resolvers.
+    """
+    schemas = schema.get("components", {}).get("schemas", {}) or {}
+    referenced: set[str] = set()
+    frontier: set[str] = set(re.findall(
+        r"#/components/schemas/([A-Za-z0-9_.\-]+)",
+        json.dumps({"paths": schema.get("paths", {}), "securitySchemes": schema.get("components", {}).get("securitySchemes", {})}),
+    ))
+    while frontier:
+        name = frontier.pop()
+        if name in referenced:
+            continue
+        referenced.add(name)
+        node = schemas.get(name)
+        if isinstance(node, dict):
+            for match in re.findall(r"#/components/schemas/([A-Za-z0-9_.\-]+)", json.dumps(node)):
+                if match not in referenced:
+                    frontier.add(match)
+    return referenced
 
 
 def _prune_orphan_components(schema: dict) -> None:

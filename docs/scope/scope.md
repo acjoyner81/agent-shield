@@ -31,6 +31,9 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 17 | Stripe Metered Usage Reporting | Slice 3 | planned |
 | 18 | Prompt Tester for Guardrails | Slice 4 | planned |
 | 19 | Java Gateway Core Logic | Slice 5 | done |
+| 20 | Self Serve Signup | Slice 2 | in-progress |
+| 21 | Invitations and Multiple Users per Tenant | Slice 2 | planned |
+| 22 | Signup Abuse Protection | Slice 2 | planned |
 
 ## Foundations
 
@@ -128,6 +131,30 @@ Move AgentShield issued keys off the `sk_live_` prefix, which is Stripe's live s
 Assign an explicit required permission to every `/v1/*` route, so access control stops depending on which routes somebody remembered to wire.
 **Done when:** every route in the public surface declares the scope it requires, the default for an unwired route is deny, and a test fails when a new route ships without one.
 - [ ] Design it (spec): `/architect permission audit`
+
+### 20. Self Serve Signup · in-progress · from spec 0016
+Let a visitor create a verified account and get a working free tenant without an operator.
+**Done when:** a new verified user lands in a working workspace on free models with a 20 request bucket and a 0 dollar paid budget, and `tenant_alpha` is unchanged.
+- [x] Design it (spec): `/architect self serve signup` → Spec 0016
+- [x] Build it: `/develop self serve signup`
+   - [x] Claims, atomic tenant store, and dev seed (AC-2, AC-3, AC-4, AC-6, AC-9)
+   - [x] Provisioning hook and Redis rate limit reads (AC-2, AC-7, AC-9)
+   - [x] Free versus paid budget at a 0 dollar cap (AC-5)
+   - [x] Public landing, signup, public pricing, and workspace label (AC-1, AC-8)
+   - [x] End to end and isolation coverage (AC-1 through AC-9)
+- [ ] Verify it: `/check verify self serve signup`
+- [ ] Test it: `/test self serve signup`
+Spec 0016 · [0016](../specs/0016-self-serve-signup.md) · code in `auth0/actions/add-tenant-claims.js`, `gateway/tenants.py`, `gateway/auth.py`, `portal-frontend/src/app/`
+
+### 21. Invitations and Multiple Users per Tenant · planned · needs a decision · from spec 0016
+Let a tenant invite teammates and share one workspace instead of one Auth0 user owning it.
+**Done when:** a tenant owner can invite a second user into the same tenant with a chosen role, and both see the same scoped data.
+- [ ] Design it (spec): `/architect invitations and multiple users`
+
+### 22. Signup Abuse Protection · planned · needs a decision · from spec 0016
+Put a real gate in front of open signup beyond email verification.
+**Done when:** signup attempts are rate limited at the edge and Auth0 Attack Protection is enabled with a documented policy.
+- [ ] Design it (spec): `/architect signup abuse protection`
 
 ## Slice 3: Billing & Monetization
 
@@ -272,6 +299,12 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - **Splunk searches, dashboards and alerts**: decide what the platform actually needs, once events land. Shipping to a searchable index nobody queries is the next version of the same problem · from spec 0014
 - **Aggregator as a gateway background task**: with one collector call site left, whether it still needs its own container is now a real question · from spec 0014
 - **Certificate authority refresh procedure**: Splunk can regenerate its CA, and consumers stop shipping until the shared file is refreshed. Write it down so the recovery is not folklore · from spec 0014
+- **Workspace rename**: let a tenant change its workspace name away from the email local part · from spec 0016
+- **Paid plan upgrades**: the upgrade path belongs to the billing slice, not signup · from spec 0016
+- **Provisioning telemetry event**: decide whether tenant creation should extend the typed event schema · from spec 0016
+- **Tenant suspension and account deletion**: needs explicit state transitions before it is built · from spec 0016
+- **Redis persistence and backup for tenant records**: confirm the durability story now that Redis is the tenant registry · from spec 0016
+- **Splunk alert_actions.conf allowedDomainList**: configure `allowedDomainList` in alert_actions.conf or Server Settings > Email Settings > Email Domains so email alerts with search results cannot be sent to arbitrary domains · from spec 0014/0017
 
 ## Legend
 

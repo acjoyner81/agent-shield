@@ -42,6 +42,23 @@ class Settings(BaseSettings):
     stripe_product_pro: str = "prod_VHXYKG4I5wq1n6"
     stripe_product_enterprise: str = "prod_VHYSzpIzdb1CsJ"
 
+    # Self serve signup defaults (Spec 0016). A new tenant gets a small bucket
+    # and no paid spend, so free catalog models work immediately and a paid
+    # model returns 402 until billing is configured.
+    signup_free_rpm: int = 20
+    signup_free_budget_usd: float = 0.0
+
+    # Help assistant (Spec 0018 help center). Disabled by default; enable by
+    # setting baseten_api_key and meta_api_base_url.
+    meta_prompt_injection_enabled: bool = True
+    meta_pii_redaction_enabled: bool = True
+    meta_pii_mask_patterns: str = ""
+    meta_request_timeout_seconds: float = 30.0
+    meta_max_tokens_limit: int = 1024
+    meta_default_model: str = "openai/gpt-oss-120b"
+    meta_api_base_url: str = ""
+    baseten_api_key: str = ""
+
     # Tier Rate Limits (RPM)
     default_free_rpm: int = 60
     starter_rpm: int = 20

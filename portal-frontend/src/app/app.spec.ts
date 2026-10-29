@@ -10,7 +10,7 @@ import { NotificationService } from './core/errors/error-state.service';
 describe('App', () => {
   const mockAuthService = {
     userName: signal('Anthony Joyner'),
-    tenantName: signal('AgentShield Enterprise'),
+    workspaceName: signal('AgentShield Enterprise'),
     authenticated: signal(true),
   };
 

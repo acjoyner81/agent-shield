@@ -31,3 +31,6 @@
    state rather than the colour. */
 .stale-note { margin-top:8px; color:#9aa8ae; font:10px 'DM Mono',monospace; font-style:normal; }
 .stale-note em { font-style:normal; }
+
+.role-item small { display: block; margin-top: 2px; }
+.role-item span { display: block; }

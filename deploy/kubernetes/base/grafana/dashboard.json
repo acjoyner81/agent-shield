@@ -1,0 +1,12 @@
+{
+  "dashboard": {
+    "title": "AgentShield Overview",
+    "panels": [
+      { "title": "Request Rate", "type": "graph", "targets": [{ "expr": "sum(rate(agentshield_http_requests_total[5m])) by (path)" }] },
+      { "title": "Error Rate", "type": "graph", "targets": [{ "expr": "sum(rate(agentshield_http_requests_total{status_code=~\"5..\"}[5m])) / sum(rate(agentshield_http_requests_total[5m]))" }] },
+      { "title": "Latency p95", "type": "graph", "targets": [{ "expr": "histogram_quantile(0.95, sum(rate(agentshield_http_request_duration_seconds_bucket[5m])) by (le, path))" }] },
+      { "title": "CPU Usage", "type": "graph", "targets": [{ "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"agentshield\"}[5m])) by (pod)" }] },
+      { "title": "Memory Usage", "type": "graph", "targets": [{ "expr": "sum(container_memory_working_set_bytes{namespace=\"agentshield\"}) by (pod)" }] }
+    ]
+  }
+}

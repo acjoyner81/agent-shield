@@ -30,6 +30,7 @@ VALID_EVENT_TYPES = {
     "agentshield.security.rate_limit_exceeded",
     "agentshield.security.key_rotation",
     "agentshield.billing.subscription_changed",
+    "agentshield.meta.model_request_completed",
 }
 
 

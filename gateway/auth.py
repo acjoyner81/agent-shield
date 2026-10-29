@@ -15,6 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from config.settings import settings
 from gateway.telemetry import emit_authz_failure, emit_key_rotation
+from gateway.tenants import ensure_tenant, is_derived_tenant_id
 
 # Claim names on the AgentShield access token. Both are namespaced and the
 # gateway reads these exact strings, so the Post-Login Action and this module
@@ -22,6 +23,7 @@ from gateway.telemetry import emit_authz_failure, emit_key_rotation
 # namespace on `permissions` is load-bearing rather than stylistic.
 TENANT_CLAIM = "https://api.agentshield.local/tenant_id"
 PERMISSIONS_CLAIM = "https://api.agentshield.local/permissions"
+WORKSPACE_CLAIM = "https://api.agentshield.local/workspace_name"
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -78,6 +80,7 @@ def verify_token_credentials(token: str) -> dict[str, object]:
             return {
                 "sub": "user_dev_123",
                 TENANT_CLAIM: "tenant_alpha",
+                WORKSPACE_CLAIM: "AgentShield Enterprise",
                 PERMISSIONS_CLAIM: [
                     "tools:execute",
                     "logs:read",
@@ -93,6 +96,7 @@ def verify_token_credentials(token: str) -> dict[str, object]:
             return {
                 "sub": "user_dev_456",
                 TENANT_CLAIM: "tenant_alpha",
+                WORKSPACE_CLAIM: "AgentShield Enterprise",
                 PERMISSIONS_CLAIM: ["logs:read"],
             }
 
@@ -106,7 +110,7 @@ def verify_token_credentials(token: str) -> dict[str, object]:
             issuer=settings.auth0_issuer,
         )
 
-        tenant_id = claims.get("https://api.agentshield.local/tenant_id")
+        tenant_id = claims.get(TENANT_CLAIM)
         if not tenant_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -132,9 +136,25 @@ def _bind_tenant_state(request: Request, claims: dict[str, object]) -> str:
     tenant_id = str(claims.get(TENANT_CLAIM))
     user_id = str(claims.get("sub"))
 
+    if not tenant_id.startswith("tenant_"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid tenant identification claim",
+        )
+
     request.state.tenant_id = tenant_id
     request.state.user_id = user_id
     request.state.principal_verified = True
+
+    # The workspace label is stamped by the Post Login Action for every user.
+    # Keeping it on request state lets the gateway write a tenant record with a
+    # display name without ever reading the full email itself.
+    workspace = claims.get(WORKSPACE_CLAIM)
+    request.state.workspace_name = (
+        workspace.strip()
+        if isinstance(workspace, str) and workspace.strip()
+        else None
+    )
 
     # The claim is namespaced and must be read under that exact name. Auth0
     # reserves the bare `permissions` name for its own RBAC, and its documented
@@ -272,6 +292,7 @@ async def resolve_active_tenant(request: Request) -> str:
     state the first verification bound.
     """
     if getattr(request.state, "principal_verified", False) and getattr(request.state, "tenant_id", None):
+        _provision_tenant_if_needed(request, str(request.state.tenant_id))
         return str(request.state.tenant_id)
 
     auth_header = request.headers.get("Authorization")
@@ -281,13 +302,42 @@ async def resolve_active_tenant(request: Request) -> str:
             # A present-but-unusable Authorization header is a hard failure, never
             # a reason to fall through to the weaker API key credential.
             raise _authorization_error("Unsupported or malformed Authorization header")
-        return _bind_tenant_state(request, verify_token_credentials(token.strip()))
+        tenant_id = _bind_tenant_state(request, verify_token_credentials(token.strip()))
+        _provision_tenant_if_needed(request, tenant_id)
+        return tenant_id
 
     api_key = request.headers.get("X-Tenant-API-Key")
     if api_key:
         return await verify_api_key(request, x_tenant_api_key=api_key)
 
     raise _authorization_error("Not authenticated")
+
+
+def _provision_tenant_if_needed(request: Request, tenant_id: str) -> None:
+    """Create a self serve tenant on its first verified human request.
+
+    Only a derived id with a workspace claim provisions, so an API key, an M2M
+    token, or a seeded tenant such as `tenant_alpha` never creates a record. A
+    Redis failure is logged rather than turned into an auth failure, because the
+    credential itself is already verified and the rest of the request can still
+    answer from the static development fallback.
+    """
+    if not is_derived_tenant_id(tenant_id):
+        return
+    workspace_name = getattr(request.state, "workspace_name", None)
+    if not workspace_name:
+        return
+    try:
+        created = ensure_tenant(
+            get_redis_client(),
+            tenant_id,
+            workspace_name,
+            str(getattr(request.state, "user_id", "") or ""),
+        )
+        if created:
+            logger.info("provisioned tenant %s", tenant_id)
+    except Exception:
+        logger.exception("tenant provisioning failed for %s", tenant_id)
 
 
 def _assert_permission(request: Request, required_scope: str, tenant_id: str) -> None:
