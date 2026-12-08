@@ -185,8 +185,10 @@ services:
 
   tripwire:
     build:
-      context: ./tripwire
-      dockerfile: Dockerfile
+      # The Dockerfile bakes the monitored source tree (gateway, java-services,
+      # config, nginx.conf, tripwire) into the image, so it needs the repo root.
+      context: .
+      dockerfile: tripwire/Dockerfile
     container_name: agent-shield-tripwire
     # Tripwire bakes $(HOSTNAME) into its local key and baseline DB names at
     # config compile time. Docker's default hostname is the container ID, which
