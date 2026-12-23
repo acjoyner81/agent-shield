@@ -5,3 +5,17 @@ python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 addopts = "--ignore=gateway/tests/e2e"
+
+[tool.ruff]
+line-length = 120
+exclude = ["node_modules", "dist", "target", ".venv"]
+
+[tool.ruff.lint]
+# Start with the rules that catch real bugs (syntax errors, undefined names).
+# Ratchet towards ["E", "F", "I"] once the codebase is clean.
+select = ["E9", "F63", "F7", "F82"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+exclude = ["node_modules", "dist", "target", "\\.venv"]

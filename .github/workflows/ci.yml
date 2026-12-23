@@ -1,0 +1,186 @@
+name: CI
+
+# Runs on every push and pull request. Everything here is a gate: a red run
+# means do not merge. This workflow never touches the cluster.
+#
+# Stages: tests -> lint / types / security -> builds -> manifest render.
+# The "custom lint" job runs scripts/custom_lint.py (repo-specific rules).
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# New pushes to the same branch cancel the previous run (saves minutes).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "22"
+
+jobs:
+  python-tests:
+    name: Python tests (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Run tests
+        run: pytest -q
+
+  python-lint:
+    name: Python lint (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install ruff
+      - name: Lint
+        run: ruff check .
+
+  python-types:
+    name: Python type check (mypy)
+    runs-on: ubuntu-latest
+    # Advisory for now: the codebase has ~24 pre-existing mypy errors.
+    # Ratchet: fix them, then delete continue-on-error.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install mypy
+      - name: Type check
+        run: mypy gateway worker
+
+  python-security:
+    name: Python security scan (bandit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install bandit
+      - name: Scan (fails on medium or higher severity)
+        run: bandit -q -ll -r gateway worker agent_engine mcp_servers tripwire splunk -x '*/tests/*'
+
+  java-build:
+    name: Java build (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [gateway-java, mcp-server]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Package
+        # Tests are skipped until they are hermetic (no external services).
+        run: mvn -B -DskipTests package
+        working-directory: java-services/${{ matrix.service }}
+
+  frontend-build:
+    name: Portal frontend build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: portal-frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: portal-frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  frontend-types:
+    name: Frontend type check (tsc)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: portal-frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: portal-frontend/package-lock.json
+      - run: npm ci
+      - run: npx tsc -p tsconfig.app.json --noEmit
+
+  css-lint:
+    name: CSS lint (stylelint)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: portal-frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # Config lives in portal-frontend/.stylelintrc.json.
+      - run: npx --yes stylelint@16.26.1 "src/**/*.css"
+
+  custom-lint:
+    name: Custom lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Repo-specific checks
+        run: python scripts/custom_lint.py
+
+  manifests:
+    name: Kubernetes manifests (${{ matrix.overlay }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # crc is a local-only overlay (untracked); add it once committed.
+        overlay: [dev, prod, apm]
+    steps:
+      - uses: actions/checkout@v4
+      # kubectl is preinstalled on GitHub's ubuntu runners.
+      # kubectl kustomize is the same renderer as `oc apply -k`.
+      - name: Render overlay
+        run: kubectl kustomize "deploy/kubernetes/overlays/${{ matrix.overlay }}" > /dev/null
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      # License allowlist + vulnerability check for newly added dependencies.
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+          allow-licenses:
+            0BSD, Apache-2.0, BSD-2-Clause, BSD-3-Clause, CC0-1.0, ISC, MIT,
+            MPL-2.0, PSF-2.0, Python-2.0, Unlicense
