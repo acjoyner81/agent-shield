@@ -1,0 +1,120 @@
+# Dynatrace OTLP collector (Spec 0021, AC-2/AC-3).
+# Receives OTLP from any service in the namespace and forwards traces/metrics
+# to Dynatrace via the otlphttp exporter, modeled on
+# enterprise-agent-engine/src/telemetry/dynatrace/otel_collector_config.yaml.
+#
+# DYNATRACE_API_URL must be the OTLP base, e.g.
+#   https://<env>.live.dynatrace.com/api/v2/otlp
+# DT_API_TOKEN is a Dynatrace API token with the ingest scopes
+# (openTelemetryTrace.ingest, metrics.ingest).
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dynatrace-collector-config
+  namespace: agentshield
+data:
+  collector.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
+    processors:
+      memory_limiter:
+        check_interval: 5s
+        limit_mib: 256
+      batch: {}
+    exporters:
+      otlphttp/dynatrace:
+        endpoint: ${env:DYNATRACE_API_URL}
+        headers:
+          Authorization: "Api-Token ${env:DT_API_TOKEN}"
+    service:
+      extensions: [health_check]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [memory_limiter, batch]
+          exporters: [otlphttp/dynatrace]
+        metrics:
+          receivers: [otlp]
+          processors: [memory_limiter, batch]
+          exporters: [otlphttp/dynatrace]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dynatrace-otlp-collector
+  namespace: agentshield
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dynatrace-otlp-collector
+  template:
+    metadata:
+      labels:
+        app: dynatrace-otlp-collector
+    spec:
+      containers:
+        - name: collector
+          image: otel/opentelemetry-collector-contrib:0.111.0
+          args: ["--config=/etc/otel/collector.yaml"]
+          env:
+            - name: DYNATRACE_API_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: agentshield-config
+                  key: DYNATRACE_API_URL
+            - name: DT_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: agentshield-secrets
+                  key: DT_API_TOKEN
+          ports:
+            - name: otlp-grpc
+              containerPort: 4317
+            - name: otlp-http
+              containerPort: 4318
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otel
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 13133
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: config
+          configMap:
+            name: dynatrace-collector-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dynatrace-otlp-collector
+  namespace: agentshield
+spec:
+  selector:
+    app: dynatrace-otlp-collector
+  ports:
+    - name: otlp-grpc
+      port: 4317
+      targetPort: 4317
+    - name: otlp-http
+      port: 4318
+      targetPort: 4318

@@ -1,0 +1,33 @@
+# AppDynamics javaagent attach for gateway-java (Spec 0021, AC-1).
+# The agent jar must exist in the image at /opt/appdynamics/javaagent.jar
+# (Dockerfile: COPY appdynamics-agent.jar /opt/appdynamics/) or be mounted by
+# an init container. Controller connection settings come from env vars:
+#   APPDYNAMICS_CONTROLLER_HOST_NAME / PORT / SSL
+#   APPDYNAMICS_AGENT_ACCOUNT_NAME
+#   APPDYNAMICS_AGENT_APPLICATION_NAME (defaults below to agent-shield)
+# See docs/runbooks/apm-appdynamics-dynatrace.md.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-java
+spec:
+  template:
+    spec:
+      containers:
+        - name: gateway-java
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: APPDYNAMICS_AGENT_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: agentshield-secrets
+                  key: APPDYNAMICS_AGENT_ACCESS_KEY
+            - name: JAVA_TOOL_OPTIONS
+              value: >-
+                -javaagent:/opt/appdynamics/javaagent.jar
+                -Dappdynamics.agent.applicationName=agent-shield
+                -Dappdynamics.agent.tierName=gateway-java
+                -Dappdynamics.agent.nodeName=$(POD_NAME)

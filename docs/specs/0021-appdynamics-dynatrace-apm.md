@@ -2,6 +2,7 @@
 
 **Date**: 2026-12-22
 **Status**: Proposed
+**Implementation (manifests):** `deploy/kubernetes/overlays/apm/` (Dynatrace OTLP collector + AppDynamics javaagent patches) with commands in `docs/runbooks/apm-appdynamics-dynatrace.md`.
 
 ## Summary
 

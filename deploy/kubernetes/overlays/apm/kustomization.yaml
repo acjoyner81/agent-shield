@@ -1,0 +1,25 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# APM overlay (Spec 0021): AppDynamics javaagent for the JVM services and a
+# Dynatrace OTLP collector. Everything here is additive and feature flagged:
+# the base manifests stay APM-free, and the agents only activate when
+# APPDYNAMICS_ENABLED / DYNATRACE_ENABLED are flipped to "true" and the
+# credentials exist in the agentshield-secrets Secret.
+#
+# Apply with:
+#   oc apply -k deploy/kubernetes/overlays/apm
+#
+# See docs/runbooks/apm-appdynamics-dynatrace.md for the commands.
+
+namespace: agentshield
+
+resources:
+  - ../../base
+  - dynatrace-collector.yaml
+
+patches:
+  - path: gateway-java-appdynamics.yaml
+    target: {group: apps, version: v1, kind: Deployment, name: gateway-java}
+  - path: mcp-server-appdynamics.yaml
+    target: {group: apps, version: v1, kind: Deployment, name: mcp-server}

@@ -27,5 +27,7 @@ data:
   EVAL_ENABLED: "false"
   STRIPE_ENABLED: "false"
   DYNATRACE_ENABLED: "false"
+  APPDYNAMICS_ENABLED: "false"
+  DYNATRACE_API_URL: ""   # must include /api/v2/otlp when enabled
   LANGCHAIN_TRACING_V2: "false"
   DEV_MODE: "false"
