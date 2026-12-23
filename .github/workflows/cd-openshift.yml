@@ -1,0 +1,149 @@
+name: CD (OpenShift)
+
+# Deploys to OpenShift. Triggers:
+#   - push to main   (automatic)
+#   - manual run     (Actions tab -> Run workflow; optional image_tag input
+#                     lets you redeploy or roll back to an earlier build)
+#
+# The deploy job targets the "openshift" Environment, so it waits for a
+# manual approval before touching the cluster:
+#   Settings -> Environments -> openshift -> Required reviewers
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   OPENSHIFT_SERVER  e.g. https://api.rm2.thpm.p1.openshiftapps.com:6443
+#   OPENSHIFT_TOKEN   a token from `oc whoami -t` on the cluster
+#
+# Set the repository variable ENABLE_DEPLOY=true (Settings -> Secrets and
+# variables -> Actions -> Variables) once the secrets exist. Until then the
+# push trigger is a no-op, so main stays green.
+# See docs/cicd.md for setup, rollback, and the GHCR pull-secret note.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag to deploy (defaults to the selected commit SHA)"
+        required: false
+        default: ""
+
+concurrency:
+  group: cd-openshift
+  cancel-in-progress: false   # never cancel a deploy half-way
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}
+  NAMESPACE: acjoyner-dev
+  OVERLAY: dev
+  IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
+
+jobs:
+  build-images:
+    name: Build & push ${{ matrix.name }}
+    if: ${{ vars.ENABLE_DEPLOY == 'true' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: gateway-python, context: ., dockerfile: gateway/Dockerfile}
+          - {name: gateway-java, context: java-services/gateway-java, dockerfile: java-services/gateway-java/Dockerfile, maven: true}
+          - {name: mcp-server, context: java-services/mcp-server, dockerfile: java-services/mcp-server/Dockerfile, maven: true}
+          - {name: portal, context: portal-frontend, dockerfile: portal-frontend/Dockerfile, node: true}
+          - {name: splunk, context: splunk, dockerfile: splunk/Dockerfile}
+          - {name: tripwire, context: ., dockerfile: tripwire/Dockerfile}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Java jar
+        if: matrix.maven
+        run: mvn -B -DskipTests package
+        working-directory: ${{ matrix.context }}
+      - name: Build frontend bundle
+        if: matrix.node
+        run: npm ci && npm run build
+        working-directory: ${{ matrix.context }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build & push
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/${{ matrix.name }}:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}/${{ matrix.name }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to OpenShift
+    if: ${{ vars.ENABLE_DEPLOY == 'true' || github.event_name == 'workflow_dispatch' }}
+    needs: build-images
+    runs-on: ubuntu-latest
+    environment: openshift   # approval gate lives here
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install oc
+        run: |
+          curl -fsSL https://mirror.openshift.com/pub/openshift-v4/clients/ocp/stable/openshift-client-linux.tar.gz \
+            | tar -xz oc kubectl
+          sudo mv oc kubectl /usr/local/bin/
+
+      - name: Log in to OpenShift
+        run: oc login "${{ secrets.OPENSHIFT_SERVER }}" --token="${{ secrets.OPENSHIFT_TOKEN }}"
+
+      - name: Apply manifests
+        run: kubectl apply -k "deploy/kubernetes/overlays/${OVERLAY}"
+
+      - name: Point workloads at this build
+        run: |
+          kubectl -n "$NAMESPACE" set image \
+            deployment/gateway-python gateway-python="${IMAGE_PREFIX}/gateway-python:${IMAGE_TAG}" \
+            deployment/gateway-java gateway-java="${IMAGE_PREFIX}/gateway-java:${IMAGE_TAG}" \
+            deployment/mcp-server mcp-server="${IMAGE_PREFIX}/mcp-server:${IMAGE_TAG}" \
+            deployment/portal portal="${IMAGE_PREFIX}/portal:${IMAGE_TAG}" \
+            deployment/telemetry-aggregator telemetry-aggregator="${IMAGE_PREFIX}/gateway-python:${IMAGE_TAG}" \
+            statefulset/splunk splunk="${IMAGE_PREFIX}/splunk:${IMAGE_TAG}" \
+            statefulset/tripwire tripwire="${IMAGE_PREFIX}/tripwire:${IMAGE_TAG}"
+
+      - name: Wait for rollouts
+        run: |
+          for r in deployment/gateway-python deployment/gateway-java deployment/mcp-server \
+                   deployment/portal deployment/telemetry-aggregator; do
+            kubectl -n "$NAMESPACE" rollout status "$r" --timeout=300s
+          done
+          kubectl -n "$NAMESPACE" rollout status statefulset/splunk --timeout=600s
+          kubectl -n "$NAMESPACE" rollout status statefulset/tripwire --timeout=600s
+
+      - name: Roll back on failure
+        if: failure()
+        run: |
+          for r in deployment/gateway-python deployment/gateway-java deployment/mcp-server \
+                   deployment/portal deployment/telemetry-aggregator; do
+            kubectl -n "$NAMESPACE" rollout undo "$r" || true
+          done
+          kubectl -n "$NAMESPACE" rollout undo statefulset/splunk || true
+          kubectl -n "$NAMESPACE" rollout undo statefulset/tripwire || true
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### OpenShift deployment"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Image tag: \`${IMAGE_TAG}\`"
+            echo "- Overlay: \`${OVERLAY}\`"
+            kubectl -n "$NAMESPACE" get pods,route || true
+          } >> "$GITHUB_STEP_SUMMARY"

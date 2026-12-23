@@ -1,8 +1,8 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { AgGridAngular } from 'ag-grid-angular';
-import type { ColDef } from 'ag-grid-community';
-import { themeQuartz } from 'ag-grid-community';
-import { computed } from '@angular/core';
+import type { ColDef, Module } from 'ag-grid-community';
+import { themeQuartz, AllCommunityModule } from 'ag-grid-community';
+import { computed, signal } from '@angular/core';
 import {
   TelemetryLog,
   TelemetryService,
@@ -18,8 +18,8 @@ import { NotificationService } from '../../core/errors/error-state.service';
         <p class="eyebrow">Observability / audit stream</p>
         <h1>Real-time observability</h1>
         <p class="subhead">
-          Inspect gateway events, evaluation outcomes, and trace context across
-          every tenant.
+          Inspect gateway events, evaluation outcomes, and trace context for your
+          tenant.
         </p>
         @if (lastUpdated(); as note) {
           <p class="stale-note">{{ note }}</p>
@@ -49,11 +49,17 @@ import { NotificationService } from '../../core/errors/error-state.service';
     <section class="panel grid-panel">
       <div class="grid-toolbar">
         <div class="toolbar-search">
-          ⌕ <input placeholder="Filter events, tenants, traces..." />
+          ⌕
+          <input
+            [value]="filterText()"
+            (input)="onFilter($event)"
+            placeholder="Filter events, tenants, traces..."
+            aria-label="Filter telemetry events"
+          />
         </div>
         <div class="toolbar-meta">
           <span class="live-pill"><b></b> Polling every 60s</span
-          ><button class="select-button">All tenants ⌄</button>
+          ><span class="small-note">Scoped to your tenant</span>
         </div>
       </div>
       @if (telemetry.logsLoaded() && telemetry.logs().length === 0) {
@@ -65,9 +71,11 @@ import { NotificationService } from '../../core/errors/error-state.service';
       <ag-grid-angular
         class="ag-theme-quartz-dark"
         [theme]="gridTheme"
+        [modules]="gridModules"
         [rowData]="telemetry.logs()"
         [columnDefs]="columnDefs"
         [defaultColDef]="defaultColDef"
+        [quickFilterText]="filterText()"
         [pagination]="true"
         [paginationPageSize]="10"
       ></ag-grid-angular>
@@ -84,6 +92,19 @@ export class LogsComponent implements OnInit {
    * seconds, so an interrupting policy would nag a user who did nothing.
    */
   readonly lastUpdated = computed(() => this.notifications.relativeLastUpdated('logs'));
+
+  /**
+   * The rapid-filter text, bound straight to AG Grid's `quickFilterText`.
+   *
+   * The input used to be a decoration with no handler. Quick filter searches
+   * every visible column, which is what the placeholder offers: events,
+   * tenants, and traces.
+   */
+  readonly filterText = signal('');
+
+  onFilter(event: Event): void {
+    this.filterText.set((event.target as HTMLInputElement).value);
+  }
 
   /**
    * Honest about having no rows, rather than rendering a fabricated 184ms.
@@ -119,6 +140,13 @@ export class LogsComponent implements OnInit {
     borderColor: '#293744',
     rowHoverColor: '#192833',
   });
+  /**
+   * AG Grid v33+ ships modules opt-in. Without registration the grid silently
+   * ignores `pagination`, `sortable`, `filter`, and `quickFilterText` (error
+   * #200). Registering the community set once keeps every configured feature
+   * live, including the toolbar search.
+   */
+  readonly gridModules: Module[] = [AllCommunityModule];
   readonly defaultColDef: ColDef = {
     sortable: true,
     filter: true,

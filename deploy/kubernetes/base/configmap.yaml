@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agentshield-config
+  namespace: agentshield
+data:
+  APP_ENV: "production"
+  APP_NAME: "agent-shield"
+  LOG_LEVEL: "INFO"
+  GATEWAY_HOST: "0.0.0.0"
+  GATEWAY_PORT: "8000"
+  REQUEST_TIMEOUT_SECONDS: "60"
+  DEFAULT_RATE_LIMIT_RPM: "60"
+  DEFAULT_DAILY_BUDGET_USD: "10.00"
+  SIGNUP_FREE_RPM: "20"
+  SIGNUP_FREE_BUDGET_USD: "0.0"
+  REDIS_URL: "redis://agentshield-redis:6379/0"
+  REDIS_CACHE_TTL_SECONDS: "3600"
+  AUTH0_DOMAIN: "dev-zymaiayb0afkpn7n.us.auth0.com"
+  AUTH0_ISSUER: "https://dev-zymaiayb0afkpn7n.us.auth0.com/"
+  AUTH0_AUDIENCE: "https://api.agentshield.local"
+  JWT_AUDIENCE: "https://api.agentshield.local"
+  SPLUNK_HEC_URL: "https://agentshield-splunk:8088/services/collector/event"
+  SPLUNK_HEALTH_MAX_SHIP_AGE_SEC: "300"
+  OTEL_SERVICE_NAME: "agent-shield"
+  MCP_SERVER_TRANSPORT: "stdio"
+  EVAL_ENABLED: "false"
+  STRIPE_ENABLED: "false"
+  DYNATRACE_ENABLED: "false"
+  APPDYNAMICS_ENABLED: "false"
+  DYNATRACE_API_URL: ""   # must include /api/v2/otlp when enabled
+  LANGCHAIN_TRACING_V2: "false"
+  DEV_MODE: "false"

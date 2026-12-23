@@ -186,8 +186,12 @@ class TestPortalErrorSemantics:
         budget_key = f"budget:tenant_alpha:{time.strftime('%Y-%m-%d', time.gmtime())}"
         fake_redis.set(budget_key, "50.0")
 
+        # Catalog models are free, so they cannot cross a dollar cap. The gate
+        # is exercised with a priced model, which is the case it protects.
         response = client.post(
-            "/v1/chat/completions", headers=BEARER, json={"prompt": "Summarize ticket 4471"}
+            "/v1/chat/completions",
+            headers=BEARER,
+            json={"prompt": "Summarize ticket 4471", "model": "gpt-4o"},
         )
 
         assert response.status_code == 402
@@ -209,7 +213,9 @@ class TestPortalErrorSemantics:
         fake_redis.set(budget_key, "50.0")
 
         response = client.post(
-            "/v1/chat/completions", headers=BEARER, json={"prompt": "hello"}
+            "/v1/chat/completions",
+            headers=BEARER,
+            json={"prompt": "hello", "model": "gpt-4o"},
         )
 
         assert response.status_code == 402
@@ -297,7 +303,9 @@ class TestPortalErrorSemantics:
         fake_redis.set(budget_key, "50.0")
 
         proxy_response = client.post(
-            "/v1/chat/completions", headers=BEARER, json={"prompt": "hello"}
+            "/v1/chat/completions",
+            headers=BEARER,
+            json={"prompt": "hello", "model": "gpt-4o"},
         )
         assert proxy_response.status_code == 402
         proxy_detail = proxy_response.json()["detail"]

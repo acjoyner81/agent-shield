@@ -703,21 +703,22 @@ class TestBindTenantStateDirectly:
         assert request.state.permissions == {"logs:read"}
         assert request.state.permissions_claim_present is True
 
-    def test_a_non_string_tenant_claim_is_coerced_not_dropped(self):
-        """An int tenant becomes its string form rather than vanishing.
+    def test_an_unprefixed_tenant_claim_is_refused(self):
+        """A claim the Action did not stamp is a configuration fault, not a tenant.
 
-        Auth0 issues strings, so this cannot happen in production. It is pinned
-        because the helper coerces with `str()` and a reader that assumed a
-        string would compare `1200 != "1200"` and read a tenant as missing.
+        Coercing it with `str()` used to turn an int into a seemingly usable id.
+        The gateway now refuses anything that is not namespaced under `tenant_`,
+        so a stale or hand-written claim fails closed instead of binding a
+        principal to an arbitrary string.
         """
         from starlette.requests import Request as StarletteRequest
 
         request = StarletteRequest({"type": "http", "method": "GET", "path": "/", "headers": []})
 
-        tenant_id = _bind_tenant_state(request, {"sub": "u", TENANT_CLAIM: 1200})
+        with pytest.raises(HTTPException) as raised:
+            _bind_tenant_state(request, {"sub": "u", TENANT_CLAIM: 1200})
 
-        assert tenant_id == "1200"
-        assert request.state.tenant_id == "1200"
+        assert raised.value.status_code == 403
 
 
 class TestDevModeStandInIsRefusedOutsideDevelopment:

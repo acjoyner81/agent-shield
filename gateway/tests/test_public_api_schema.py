@@ -139,10 +139,22 @@ def test_excluded_routes_leave_no_orphan_components(schema):
     A model nothing points at is a request body or response shape the contract no
     longer documents but still ships, which is the exclusion rule half-held.
     """
-    blob = json.dumps(
-        {"paths": schema["paths"], "securitySchemes": schema["components"]["securitySchemes"]}
-    )
-    referenced = set(re.findall(r"#/components/schemas/([A-Za-z0-9_.\-]+)", blob))
+    schemas = schema["components"]["schemas"]
+    referenced: set[str] = set()
+    frontier = set(re.findall(
+        r"#/components/schemas/([A-Za-z0-9_.\-]+)",
+        json.dumps({"paths": schema["paths"], "securitySchemes": schema["components"]["securitySchemes"]}),
+    ))
+    while frontier:
+        name = frontier.pop()
+        if name in referenced:
+            continue
+        referenced.add(name)
+        node = schemas.get(name)
+        if isinstance(node, dict):
+            for match in re.findall(r"#/components/schemas/([A-Za-z0-9_.\-]+)", json.dumps(node)):
+                if match not in referenced:
+                    frontier.add(match)
     orphans = set(schema["components"]["schemas"]) - referenced
     assert not orphans, f"unreferenced component schemas published: {sorted(orphans)}"
 

@@ -10,10 +10,10 @@
 # It also encrypted the private key with the literal `pass:password`.
 #
 # What this script is responsible for, in order:
-#   1. establish a certificate authority for the collector and publish its public
-#      certificate to a shared volume, as a single file, so the gateway and the
-#      aggregator can verify the collector without any signing key being readable
-#      outside this container
+#   1. publish the public half of the collector certificate authority that lives
+#      in the agentshield-splunk-ca Secret, as a single file, so the gateway and
+#      the aggregator can verify the collector without any signing key being
+#      readable outside this container
 #   2. issue a collector certificate that actually names the host the other
 #      containers use, because Splunk's own generated certificate has no subject
 #      alternative names at all and therefore cannot verify for any hostname
@@ -22,18 +22,24 @@
 #   4. stage the AgentShield saved searches app (bind-mounted at
 #      /opt/agentshield-apps) into etc/apps so the searches survive a volume wipe
 #
-# Why the authority is issued here rather than reused from Splunk: Splunk's CA
-# private key at /opt/splunk/etc/auth/ca.pem is an encrypted PKCS#12 blob that
-# opens with neither SPLUNK_PASSWORD, nor "changeme", nor splunk.secret, so it
-# cannot be used to sign anything from inside the container. Measured on
-# splunk/splunk 10.4.3; see docs/specs/0014-land-telemetry-in-splunk/rationale.md.
+# The authority itself is generated once by splunk/generate-ca.sh and stored in the
+# agentshield-splunk-ca Secret. The wrapper reads it from there, copies the public
+# half to the shared volume, and signs the collector leaf from it. Nothing is
+# generated here any more, so a recreate cannot fork a second authority.
+#
+# Why the authority is not Splunk's own: Splunk's CA private key at
+# /opt/splunk/etc/auth/ca.pem is an encrypted PKCS#12 blob that opens with neither
+# SPLUNK_PASSWORD, nor "changeme", nor splunk.secret, so it cannot be used to sign
+# anything from inside the container. Measured on splunk/splunk 10.4.3; see
+# docs/specs/0014-land-telemetry-in-splunk/rationale.md.
 set -euo pipefail
 
 AUTH_DIR=/opt/splunk/etc/auth
 SHARE_DIR=/opt/splunk/ca-share
 ANSIBLE_DEFAULTS=/opt/ansible/inventory/splunk_defaults_linux.yml
-CA_PEM="${AUTH_DIR}/agentshield_collector_ca.pem"
-CA_CRT="${AUTH_DIR}/agentshield_collector_ca.crt"
+SPLUNK_CA_DIR="${SPLUNK_CA_DIR:-/opt/splunk/ca}"
+CA_CRT="${SPLUNK_CA_DIR}/ca.crt"
+CA_KEY="${SPLUNK_CA_DIR}/ca.key"
 HEC_PEM="${AUTH_DIR}/hec_server.pem"
 ISSUED_MARKER="${AUTH_DIR}/.hec_issued"
 WORK_DIR=/tmp/splunk_hec_ssl
@@ -58,22 +64,32 @@ die() { printf '[Splunk Wrapper] FATAL: %s\n' "$*" >&2; exit 1; }
 HEC_PASSPHRASE="${SPLUNK_HEC_CERT_PASSWORD:-$SPLUNK_PASSWORD}"
 [ -n "$HEC_PASSPHRASE" ] || die "the collector certificate passphrase resolved to an empty string."
 
-# On a fresh etc volume the auth directory does not exist yet: Splunk creates it
-# during its own bootstrap, which has not run at this point. Everything below
-# writes into it, so it is created here first.
 sudo mkdir -p "$AUTH_DIR"
+sudo mkdir -p "$SHARE_DIR"
 
 # ---------------------------------------------------------------------------
 # 1. Certificate authority
 #
-# Lives in the persisted etc volume so it survives a recreate, and only its
-# public half is copied to the shared volume. The signing key never leaves this
-# container and is never mounted into another service.
+# Lives in the agentshield-splunk-ca Secret, mounted read only at SPLUNK_CA_DIR,
+# and is copied into the etc volume on first boot. Only its public half is
+# published to the shared volume, so the gateway and the aggregator can verify
+# the collector without any signing key being readable outside this container.
+# A host with no secret to mount, such as the local compose stack, generates the
+# authority here instead and persists it in the etc volume; the mounted secret
+# and that generated authority are the same two states the cache check below
+# distinguishes.
 # ---------------------------------------------------------------------------
-if sudo test -f "$CA_PEM"; then
-  log "reusing the existing collector certificate authority"
+if sudo test -f "${AUTH_DIR}/agentshield_collector_ca.key"; then
+  log "reusing the cached collector certificate authority in ${AUTH_DIR}"
+elif sudo test -f "$CA_KEY"; then
+  log "seeding the collector certificate authority from the mounted secret at ${SPLUNK_CA_DIR}"
+  sudo cp -f "$CA_KEY" "${AUTH_DIR}/agentshield_collector_ca.key"
+  sudo cp -f "$CA_CRT" "${AUTH_DIR}/agentshield_collector_ca.crt"
+  sudo chown splunk:splunk "${AUTH_DIR}/agentshield_collector_ca.key" "${AUTH_DIR}/agentshield_collector_ca.crt"
+  sudo chmod 600 "${AUTH_DIR}/agentshield_collector_ca.key"
+  sudo chmod 644 "${AUTH_DIR}/agentshield_collector_ca.crt"
 else
-  log "creating the collector certificate authority"
+  log "no cached authority and no mounted secret at ${SPLUNK_CA_DIR}; generating the collector certificate authority"
   sudo rm -rf "$WORK_DIR"
   sudo mkdir -p "$WORK_DIR"
 
@@ -103,17 +119,17 @@ CNF
     -days 3650 \
     -sha256 \
     -passout stdin
-  sudo sh -c "cat '${WORK_DIR}/ca.crt' '${WORK_DIR}/ca.key' > '${CA_PEM}'"
-  sudo cp -f "${WORK_DIR}/ca.crt" "$CA_CRT"
-  sudo chown splunk:splunk "$CA_PEM" "$CA_CRT"
-  sudo chmod 600 "$CA_PEM"
-  sudo chmod 644 "$CA_CRT"
+  sudo sh -c "cat '${WORK_DIR}/ca.crt' '${WORK_DIR}/ca.key' > '${AUTH_DIR}/agentshield_collector_ca.pem'"
+  sudo cp -f "${WORK_DIR}/ca.key" "${AUTH_DIR}/agentshield_collector_ca.key"
+  sudo cp -f "${WORK_DIR}/ca.crt" "${AUTH_DIR}/agentshield_collector_ca.crt"
+  sudo chown splunk:splunk "${AUTH_DIR}/agentshield_collector_ca.pem" "${AUTH_DIR}/agentshield_collector_ca.key" "${AUTH_DIR}/agentshield_collector_ca.crt"
+  sudo chmod 600 "${AUTH_DIR}/agentshield_collector_ca.pem" "${AUTH_DIR}/agentshield_collector_ca.key"
+  sudo chmod 644 "${AUTH_DIR}/agentshield_collector_ca.crt"
   sudo rm -rf "$WORK_DIR"
 fi
-sudo test -f "$CA_CRT" || die "the collector certificate authority is missing its public certificate at ${CA_CRT}."
+sudo test -f "${AUTH_DIR}/agentshield_collector_ca.crt" || die "the collector certificate authority is missing its public certificate at ${AUTH_DIR}/agentshield_collector_ca.crt."
 
-sudo mkdir -p "$SHARE_DIR"
-sudo cp -f "$CA_CRT" "${SHARE_DIR}/ca.crt"
+sudo cp -f "${AUTH_DIR}/agentshield_collector_ca.crt" "${SHARE_DIR}/ca.crt"
 sudo chmod 644 "${SHARE_DIR}/ca.crt"
 log "published the collector trust anchor to ${SHARE_DIR}/ca.crt"
 
@@ -124,7 +140,7 @@ log "published the collector trust anchor to ${SHARE_DIR}/ca.crt"
 # was issued under has changed, so the chain and the decryption passphrase can
 # never drift apart across recreates.
 # ---------------------------------------------------------------------------
-CA_FINGERPRINT="$(sudo env LD_LIBRARY_PATH="$OPENSSL_LD" "$OPENSSL" x509 -in "$CA_CRT" -noout -fingerprint -sha256)"
+CA_FINGERPRINT="$(sudo env LD_LIBRARY_PATH="$OPENSSL_LD" "$OPENSSL" x509 -in "${AUTH_DIR}/agentshield_collector_ca.crt" -noout -fingerprint -sha256)"
 EXPECTED_MARKER="${CA_FINGERPRINT} $(printf '%s' "$HEC_PASSPHRASE" | sha256sum)"
 
 REISSUE=0
@@ -168,13 +184,10 @@ CNF
     -out "${WORK_DIR}/hec_server.csr" \
     -config "${WORK_DIR}/san.cnf"
 
-  # Both passphrases arrive on stdin rather than in an argument or an
-  # environment variable, so neither is visible in the process table and neither
-  # depends on sudo being willing to pass variables through.
   printf '%s' "$HEC_PASSPHRASE" | sudo env LD_LIBRARY_PATH="$OPENSSL_LD" "$OPENSSL" x509 -req \
     -in "${WORK_DIR}/hec_server.csr" \
-    -CA "$CA_CRT" \
-    -CAkey "$CA_PEM" \
+    -CA "${AUTH_DIR}/agentshield_collector_ca.crt" \
+    -CAkey "${AUTH_DIR}/agentshield_collector_ca.key" \
     -passin stdin \
     -CAcreateserial \
     -out "${WORK_DIR}/hec_server.crt" \
@@ -189,9 +202,7 @@ CNF
     -out "${WORK_DIR}/hec_server.enc.key" \
     -passout stdin
 
-  # Splunk's server certificate format: leaf, encrypted private key, then the
-  # issuing authority, concatenated in that order.
-  sudo sh -c "cat '${WORK_DIR}/hec_server.crt' '${WORK_DIR}/hec_server.enc.key' '${CA_CRT}' > '${HEC_PEM}'"
+  sudo sh -c "cat '${WORK_DIR}/hec_server.crt' '${WORK_DIR}/hec_server.enc.key' '${AUTH_DIR}/agentshield_collector_ca.crt' > '${HEC_PEM}'"
   sudo chown splunk:splunk "$HEC_PEM"
   sudo chmod 600 "$HEC_PEM"
 
@@ -283,8 +294,6 @@ APP_SRC=/opt/agentshield-apps
 APP_DST=/opt/splunk/etc/apps/agent-shield-apps
 [ -f "${APP_SRC}/default/savedsearches.conf" ] || die "the saved searches app is not mounted at ${APP_SRC}."
 log "staging the AgentShield saved searches app into etc/apps"
-# On a fresh etc volume the apps directory does not exist either: Splunk creates
-# it during its own bootstrap, which has not run at this point.
 sudo mkdir -p /opt/splunk/etc/apps
 sudo rm -rf "$APP_DST"
 sudo cp -R "$APP_SRC" "$APP_DST"

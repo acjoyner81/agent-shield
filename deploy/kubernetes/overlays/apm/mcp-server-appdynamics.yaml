@@ -1,0 +1,28 @@
+# AppDynamics javaagent attach for mcp-server (Spec 0021, AC-1).
+# Same contract as gateway-java-appdynamics.yaml; the agent jar must exist in
+# the image at /opt/appdynamics/javaagent.jar.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-server
+spec:
+  template:
+    spec:
+      containers:
+        - name: mcp-server
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: APPDYNAMICS_AGENT_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: agentshield-secrets
+                  key: APPDYNAMICS_AGENT_ACCESS_KEY
+            - name: JAVA_TOOL_OPTIONS
+              value: >-
+                -javaagent:/opt/appdynamics/javaagent.jar
+                -Dappdynamics.agent.applicationName=agent-shield
+                -Dappdynamics.agent.tierName=mcp-server
+                -Dappdynamics.agent.nodeName=$(POD_NAME)

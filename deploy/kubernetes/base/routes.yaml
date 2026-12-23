@@ -1,0 +1,27 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: portal
+  namespace: agentshield
+spec:
+  to:
+    kind: Service
+    name: portal
+  port:
+    targetPort: 4200
+  tls:
+    termination: edge
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: gateway-python
+  namespace: agentshield
+spec:
+  to:
+    kind: Service
+    name: gateway-python
+  port:
+    targetPort: 8000
+  tls:
+    termination: edge

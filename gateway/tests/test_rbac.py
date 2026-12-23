@@ -330,7 +330,9 @@ def test_get_verified_tenant_binds_context():
     """get_verified_tenant populates request.state from verified claims and
     the returned tenant_id matches, overriding any client-supplied header."""
     bind_app.dependency_overrides[verify_jwt] = lambda: make_claims(
-        ["tools:execute", "logs:read"], sub="usr_42", tenant="ten_x"
+        ["tools:execute", "logs:read"],
+        sub="usr_42",
+        tenant="tenant_0123456789abcdef",
     )
     response = bind_client.post(
         "/bind-check",
@@ -341,8 +343,8 @@ def test_get_verified_tenant_binds_context():
     )
     assert response.status_code == 200
     body = response.json()
-    assert body["tenant_id"] == "ten_x"           # from JWT, not the header
-    assert body["state_tenant"] == "ten_x"
+    assert body["tenant_id"] == "tenant_0123456789abcdef"  # from JWT, not the header
+    assert body["state_tenant"] == "tenant_0123456789abcdef"
     assert body["state_user"] == "usr_42"
     assert body["state_permissions"] == ["logs:read", "tools:execute"]
 

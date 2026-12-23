@@ -1,0 +1,25 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tripwire
+  namespace: agentshield
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tripwire
+  template:
+    metadata:
+      labels:
+        app: tripwire
+    spec:
+      containers:
+        - name: tripwire
+          image: agentshield/tripwire:latest
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi

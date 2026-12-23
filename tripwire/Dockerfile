@@ -10,20 +10,20 @@ RUN apt-get update && \
 
 WORKDIR /etc/tripwire
 
-# The source config and policy go to /etc/tripwire-src, not /etc/tripwire.
-#
-# The tripwire-keys volume is mounted at /etc/tripwire, and a named volume
-# shadows whatever the image put at that path, keeping the copy it made when the
-# volume was first created. Copying the config there therefore pinned whatever
-# twcfg.txt and twpol.txt said the first time the volume was created: editing
-# them on the host changed nothing for any deployment that already had a volume,
-# and it did so silently while every command reported success. The keys still
-# live in the volume, which is the point of that volume.
-COPY twcfg.txt /etc/tripwire-src/twcfg.txt
-COPY twpol.txt /etc/tripwire-src/twpol.txt
-COPY entrypoint.sh /entrypoint.sh
-COPY approve.sh /approve.sh
+COPY tripwire/twcfg.txt /etc/tripwire-src/twcfg.txt
+COPY tripwire/twpol.txt /etc/tripwire-src/twpol.txt
+COPY tripwire/entrypoint.sh /entrypoint.sh
+COPY tripwire/approve.sh /approve.sh
 
-RUN chmod +x /entrypoint.sh /approve.sh
+# Bake the monitored source tree into the image so a container recreate does not
+# depend on host bind mounts, and so the baseline is stable across recreates.
+COPY gateway /mnt/gateway
+COPY java-services /mnt/java-services
+COPY config /mnt/config
+COPY portal-frontend/nginx.conf /mnt/nginx.conf
+COPY tripwire /mnt/tripwire
+
+RUN chmod +x /entrypoint.sh /approve.sh \
+    && mkdir -p /mnt/gateway /mnt/java-services /mnt/config /mnt/tripwire /var/lib/tripwire /etc/tripwire
 
 ENTRYPOINT ["/entrypoint.sh"]

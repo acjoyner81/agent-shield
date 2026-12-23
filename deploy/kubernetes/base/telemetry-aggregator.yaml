@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: telemetry-aggregator
+  namespace: agentshield
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: telemetry-aggregator
+  template:
+    metadata:
+      labels:
+        app: telemetry-aggregator
+    spec:
+      containers:
+        - name: telemetry-aggregator
+          image: image-registry.openshift-image-registry.svc:5000/agentshield/gateway-python:latest
+          command: ["python", "-m", "gateway.aggregator"]
+          ports:
+            - containerPort: 8000
+          env:
+            - name: REDIS_URL
+              value: "redis://agentshield-redis:6379/0"
+            - name: SPLUNK_HEC_URL
+              value: "https://agentshield-splunk:8088/services/collector/event"
+            - name: SPLUNK_HEC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: agentshield-secrets
+                  key: SPLUNK_HEC_TOKEN
+            - name: SPLUNK_HEC_CA
+              value: /etc/agentshield/splunk-ca/ca.crt
+            - name: SPLUNK_HEC_CA_WAIT_SEC
+              value: "300"
+            - name: SPLUNK_HEC_INDEX
+              value: "main"
+            - name: SPLUNK_HEC_SOURCETYPE
+              value: "agentshield:telemetry"
+            - name: TELEMETRY_DLQ_MAX
+              value: "10000"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: splunk-ca
+              mountPath: /etc/agentshield/splunk-ca
+              readOnly: true
+      volumes:
+        - name: splunk-ca
+          secret:
+            secretName: agentshield-splunk-ca

@@ -9,6 +9,7 @@ from fastapi import HTTPException, Request, Response, status
 from config.settings import settings
 from gateway.auth import resolve_active_tenant
 from gateway.telemetry import emit_rate_limit_exceeded
+from gateway.tenants import read_tenant_config
 
 DEFAULT_TENANT_RPM = 60# Mappings for Stripe subscription tiers stored in Redis
 TIER_LIMIT_MAP = {
@@ -132,16 +133,26 @@ async def verify_rate_limit(request: Request, response: Response) -> Optional[st
 
     r_client = get_redis_client()
 
-    # 1. Primary: Dynamic lookup from Redis (set by Stripe webhooks)
+    # 1. Primary: the tenant record written at provisioning, which is where a
+    # self serve tenant's 20 RPM lives (Spec 0016).
     capacity = None
     try:
-        tier = r_client.get(f"tenant:{tenant_id}:tier")
-        if tier and tier in TIER_LIMIT_MAP:
-            capacity = TIER_LIMIT_MAP[tier]
+        tenant_config = read_tenant_config(r_client, tenant_id)
+        if tenant_config and tenant_config.get("rate_limit_rpm") is not None:
+            capacity = int(float(tenant_config["rate_limit_rpm"]))
     except Exception:
         pass
 
-    # 2. Fallback: Local TENANT_CONFIG
+    # 2. Dynamic lookup from Redis (set by Stripe webhooks).
+    if capacity is None:
+        try:
+            tier = r_client.get(f"tenant:{tenant_id}:tier")
+            if tier and tier in TIER_LIMIT_MAP:
+                capacity = TIER_LIMIT_MAP[tier]
+        except Exception:
+            pass
+
+    # 3. Fallback: Local TENANT_CONFIG
     if capacity is None:
         from gateway.main import TENANT_CONFIG
         tenant_info = next(
@@ -151,7 +162,7 @@ async def verify_rate_limit(request: Request, response: Response) -> Optional[st
         if tenant_info and "rate_limit_rpm" in tenant_info:
             capacity = int(tenant_info["rate_limit_rpm"])
 
-    # 3. Final Fallback: Default free tier setting or constant
+    # 4. Final Fallback: Default free tier setting or constant
     if capacity is None:
         capacity = getattr(settings, "default_free_rpm", DEFAULT_TENANT_RPM)
 

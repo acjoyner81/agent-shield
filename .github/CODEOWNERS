@@ -1,0 +1,7 @@
+# Default owner for everything in this repository.
+* @acjoyner81
+
+# High-risk areas: a review is required when these change.
+/.github/     @acjoyner81
+/deploy/      @acjoyner81
+/scripts/     @acjoyner81
