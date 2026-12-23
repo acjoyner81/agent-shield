@@ -27,6 +27,10 @@ jobs:
   python-tests:
     name: Python tests (pytest)
     runs-on: ubuntu-latest
+    env:
+      # Tests exercise the webhook route; a well-formed fake secret is enough
+      # (the Stripe call itself is mocked). Never use a real one here.
+      STRIPE_WEBHOOK_SECRET: whsec_test_local_only
     services:
       redis:
         image: redis:7-alpine
