@@ -30,8 +30,7 @@ gh api -X PUT "repos/${REPO}/branches/${BRANCH}/protection" \
       "Frontend type check (tsc)",
       "CSS lint (stylelint)",
       "Custom lint",
-      "Kubernetes manifests (dev)",
-      "Dependency review"
+      "Kubernetes manifests (dev)"
     ]
   },
   "enforce_admins": false,

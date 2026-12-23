@@ -73,7 +73,10 @@ CD (cd-openshift.yml)
    oc -n acjoyner-dev patch serviceaccount default \
      -p '{"imagePullSecrets":[{"name":"ghcr-pull"}]}'
    ```
-5. **Dependency graph** must be enabled for `dependency-review` (on by default for public repos).
+5. **Dependency graph** must be enabled for `dependency-review`
+   (Settings -> Code security -> Dependency graph). It is currently disabled on this repo,
+   so that job runs with `continue-on-error: true`. Once enabled, delete that line and add
+   the check back to branch protection.
 
 ## Day-to-day
 

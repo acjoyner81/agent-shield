@@ -1,6 +1,7 @@
 -r requirements.txt
 
 pytest
+pytest-asyncio
 # The [lua] extra is required: metering claims an event and rolls it up in one
 # Redis script, and fakeredis refuses to run scripts without it.
 fakeredis[lua]>=2.38
