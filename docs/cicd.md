@@ -113,3 +113,25 @@ oc -n acjoyner-dev rollout undo deployment/gateway-python
 6. Add gitleaks for full-history secret scanning (expect hits in old commits; that is the lesson).
 7. Add a `release.yml` that tags versions and publishes a changelog.
 8. Run workflows locally with [`act`](https://github.com/nektos/act) before pushing.
+
+## Open setup items (TODO)
+
+Tracked here so they are not forgotten. Tick them off as they are done.
+
+- [ ] **Dependency graph**: Settings -> Code security -> enable it, then delete
+      `continue-on-error: true` from the dependency-review step in `ci.yml` and add
+      "Dependency review" back to the required checks in `scripts/setup-branch-protection.sh`.
+- [ ] **OpenShift environment**: create the `openshift` environment with required
+      reviewers (Settings -> Environments).
+- [ ] **Deploy secrets**: add `OPENSHIFT_SERVER` and `OPENSHIFT_TOKEN` as environment
+      secrets on `openshift` (not repository-wide).
+- [ ] **Enable CD**: set the repository variable `ENABLE_DEPLOY=true`
+      (Settings -> Secrets and variables -> Actions -> Variables).
+- [ ] **Private images** (only if the GHCR packages are private): create the
+      `ghcr-pull` secret in the namespace and patch the default service account.
+- [ ] **Merge the pipeline PR** after a review (solo: admin merge).
+- [ ] **First deploy**: run the CD workflow once and confirm the rollouts + the
+      summary in the Actions run page.
+- [ ] **crc overlay**: `deploy/kubernetes/overlays/crc/` is untracked/local-only;
+      commit it and add `crc` back to the CI matrix when it is ready.
+
