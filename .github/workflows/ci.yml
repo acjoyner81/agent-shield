@@ -27,6 +27,16 @@ jobs:
   python-tests:
     name: Python tests (pytest)
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -174,9 +184,6 @@ jobs:
     name: Dependency review
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    # Non-blocking until Settings -> Code security -> Dependency graph is enabled.
-    # Then: delete continue-on-error and add this check back to branch protection.
-    continue-on-error: true
     permissions:
       contents: read
       pull-requests: write
@@ -184,6 +191,9 @@ jobs:
       - uses: actions/checkout@v4
       # License allowlist + vulnerability check for newly added dependencies.
       - uses: actions/dependency-review-action@v4
+        # Non-blocking until Settings -> Code security -> Dependency graph is enabled.
+        # Then: delete continue-on-error and add this check back to branch protection.
+        continue-on-error: true
         with:
           fail-on-severity: high
           allow-licenses:
