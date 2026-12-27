@@ -63,10 +63,10 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 - [x] Closed the Spec 0014 verify gaps on 2026-10-07: the idle stack health defect fixed, the lost redrive interruption and collector rejection tests restored, and the spec's AC-2/AC-7 text amended to match the stack (408 backend tests, 172 portal tests)
 - [x] Implemented the Java Gateway core (Spec 0015): `gateway-java` is a JWT verifying edge proxy that routes `/api/v1/**` and `/v1/chat/**` to Python and `/mcp/**` to the MCP server, emits telemetry only for its own layer (one `authz_failure` on a rejection, one `request.completed` only when Python did not answer), registers on the health surface, and holds no rate limiter so Python's 429 envelope passes through unchanged; `mcp-server` serves the Spring AI streamable transport at `/mcp/v1` behind its own JWT check with `/rpc` retired, and Python `tools/execute` calls it with a cached Auth0 client credentials token and never forwards the caller JWT. Verified 2026-10-16 against the live stack (every umbrella AC plus each child spec's G and M acceptance criteria)
 - [x] Closed the third Spec 0013 defect the 2026-10-19 browser re-verify found (the interceptor counted Angular's send event as a gateway success, so the bounded redirect latch still looped) and passed verification: a persistently rejected token now yields 3 redirects total, stable at 10s, with the `role="alert"` session notice and sign in control, and staleness notes bound on the dashboard usage and health widgets and the keys list (181 portal tests passing)
-- [ ] Container orchestration on OpenShift (Spec 0017): manifests, HPA autoscaling, AppDynamics agents, in progress
-- [ ] Prometheus and Grafana observability (Spec 0018): metrics endpoints, ServiceMonitors, dashboards, alerting, in progress
+- [x] Container orchestration on OpenShift (Spec 0017): manifests, HPA autoscaling, AppDynamics agents
+- [x] Prometheus and Grafana observability (Spec 0018): metrics endpoints, ServiceMonitors, dashboards, alerting
 - [x] Implemented self serve signup (Spec 0016): the Post Login Action derives `tenant_` plus 16 hex from `sub`, stamps workspace and member claims, and refuses unverified new users with no tenant; the gateway lazily provisions one atomic `tenant:{id}:config` record on the first human request (20 RPM, 0 dollar paid budget, free plan), reads limits from Redis with the static dev config as fallback, seeds `tenant_alpha` at 60 RPM / 50 dollars, and the portal serves a public landing plus public pricing while binding the sidebar to the workspace claim (435 backend, 194 portal, 14 Action tests passing)
-- [ ] Implement real billing integration (Stripe)
+- [x] Implemented Stripe Metered Usage Reporting (Spec 0007 Follow-up): background sync worker reporting token delta to Stripe usage records API
 
 ## Operational Notes
 - `gateway-python` bakes its image at build time and has no source volume, so a running container can be many changes behind. Run `docker compose up -d --build gateway-python` before verifying anything against port 8000, or you will be testing stale code.
@@ -85,3 +85,7 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 ## Project Memory
 For quick recall of recent changes, refer to the git history or the `docs/progress.md` (if created).
+
+## Context files
+
+- [portal-frontend/src/app/features/guardrails/AGENTS.md](portal-frontend/src/app/features/guardrails/AGENTS.md): portal Prompt Tester for Guardrails area context.

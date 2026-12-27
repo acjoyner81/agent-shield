@@ -332,3 +332,12 @@ A Bearer token takes precedence over an API key when both are present. Key write
 ## License
 
 License selection is pending.
+
+## OpenShift Login Locally
+Log in as administrator:
+  Username: kubeadmin
+  Password: rIRa4-wXb9d-yD9Sd-PGh9b
+
+Log in as user:
+  Username: developer
+  Password: developer

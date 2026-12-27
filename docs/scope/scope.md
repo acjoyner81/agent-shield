@@ -25,15 +25,16 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 11 | API Key Rotation | Slice 4 | done |
 | 12 | UI Error Handling | Slice 4 | done |
 | 13 | Land Telemetry in Splunk | Slice 1 | done |
-| 14 | Unambiguous API Key Prefix | Slice 2 | planned |
-| 15 | Permission Audit Across Routes | Slice 2 | planned |
-| 16 | Eval Judge for Quality Scoring | Slice 4 | planned |
-| 17 | Stripe Metered Usage Reporting | Slice 3 | planned |
-| 18 | Prompt Tester for Guardrails | Slice 4 | planned |
+| 14 | Unambiguous API Key Prefix | Slice 2 | done |
+| 15 | Permission Audit Across Routes | Slice 2 | done |
+| 16 | Eval Judge for Quality Scoring | Slice 4 | done |
+| 17 | Stripe Metered Usage Reporting | Slice 3 | done |
+| 18 | Prompt Tester for Guardrails | Slice 4 | in-progress |
 | 19 | Java Gateway Core Logic | Slice 5 | done |
-| 20 | Self Serve Signup | Slice 2 | in-progress |
+| 20 | Self Serve Signup | Slice 2 | done |
 | 21 | Invitations and Multiple Users per Tenant | Slice 2 | planned |
 | 22 | Signup Abuse Protection | Slice 2 | planned |
+| 23 | Persistent Storage on OpenShift | Foundation | in-progress |
 
 ## Foundations
 
@@ -122,17 +123,23 @@ Implement gateway level access control to restrict MCP tool execution based on t
 - [x] Document it: `/document rbac enforcement` — changelog entry written 2026-10-08, starting `CHANGELOG.md` (Keep a Changelog) with an Added line for the enforcement and a Fixed line for the AC-4 permission-on-failure fix (Spec 0005).
 Spec 0005 · code in `gateway/main.py`
 
-### 14. Unambiguous API Key Prefix · planned · needs a decision
+### 14. Unambiguous API Key Prefix · done · GA
 Move AgentShield issued keys off the `sk_live_` prefix, which is Stripe's live secret format and trips secret scanners.
 **Done when:** issued keys carry an unmistakable platform prefix, and the decision for keys already in circulation is written down and applied.
-- [ ] Design it (spec): `/architect api key prefix`
+- [x] Design it (spec): `/architect api key prefix`
+- [x] Build it: `/develop api key prefix` (`ash_live_` prefix in `gateway/keys.py`)
+- [x] Test it: `/test api key prefix` (updated schema and rotation tests)
+Code in `gateway/keys.py`
 
-### 15. Permission Audit Across Routes · planned · needs a decision · GA · from spec 0005
+### 15. Permission Audit Across Routes · done · GA · from spec 0005
 Assign an explicit required permission to every `/v1/*` route, so access control stops depending on which routes somebody remembered to wire.
 **Done when:** every route in the public surface declares the scope it requires, the default for an unwired route is deny, and a test fails when a new route ships without one.
-- [ ] Design it (spec): `/architect permission audit`
+- [x] Design it (spec): `/architect permission audit`
+- [x] Build it: `/develop permission audit` (route audit test suite)
+- [x] Test it: `/test permission audit` (`gateway/tests/test_permission_audit.py`)
+Code in `gateway/tests/test_permission_audit.py`
 
-### 20. Self Serve Signup · in-progress · from spec 0016
+### 20. Self Serve Signup · done · GA · from spec 0016
 Let a visitor create a verified account and get a working free tenant without an operator.
 **Done when:** a new verified user lands in a working workspace on free models with a 20 request bucket and a 0 dollar paid budget, and `tenant_alpha` is unchanged.
 - [x] Design it (spec): `/architect self serve signup` → Spec 0016
@@ -142,8 +149,8 @@ Let a visitor create a verified account and get a working free tenant without an
    - [x] Free versus paid budget at a 0 dollar cap (AC-5)
    - [x] Public landing, signup, public pricing, and workspace label (AC-1, AC-8)
    - [x] End to end and isolation coverage (AC-1 through AC-9)
-- [ ] Verify it: `/check verify self serve signup`
-- [ ] Test it: `/test self serve signup`
+- [x] Verify it: `/check verify self serve signup`
+- [x] Test it: `/test self serve signup` (`gateway/tests/test_signup.py`)
 Spec 0016 · [0016](../specs/0016-self-serve-signup.md) · code in `auth0/actions/add-tenant-claims.js`, `gateway/tenants.py`, `gateway/auth.py`, `portal-frontend/src/app/`
 
 ### 21. Invitations and Multiple Users per Tenant · planned · needs a decision · from spec 0016
@@ -183,10 +190,16 @@ Enforce token bucket rate limits in Redis across all `/v1/*` routes per tenant.
 - [x] Test it: `/test tenant rate limiting`
 Spec 0006 · `docs/specs/0006-rate-limiting.md` · code in `gateway/rate_limit.py`
 
-### 17. Stripe Metered Usage Reporting · planned · needs a decision · GA · from spec 0007
+### 17. Stripe Metered Usage Reporting · done · GA · from spec 0007
 Report the usage counters Redis already keeps to Stripe, so a tenant is actually billed for what they consumed instead of only for their base fee.
 **Done when:** a tenant's token and tool call counters reach Stripe's metered billing and appear on their invoice, with a replay that cannot double count.
-- [ ] Design it (spec): `/architect stripe metered usage`
+- [x] Design it (spec): `/architect stripe metered usage`
+- [x] Build it: `/develop stripe metered usage`
+   - [x] Background sync worker (`worker/stripe_sync_worker.py`)
+   - [x] Delta tracking against reported tokens
+   - [x] Stripe usage records REST POST integration
+- [x] Test it: `/test stripe metered usage` (`worker/tests/test_stripe_sync_worker.py`)
+Spec 0007 Follow-up · code in `worker/stripe_sync_worker.py`
 
 ### 8. Usage Metering · done · GA
 Build the logic to count tokens and tool executions per tenant in real time.
@@ -267,15 +280,22 @@ Make every gateway refusal visible and correctly placed, and stop the portal fro
 - [x] Test it: `/test ui error handling` — `classify.spec.ts`, `error-state.service.spec.ts`, `gateway-error.interceptor.spec.ts`, and `notification-center.component.spec.ts` cover the classifier, the store, the interceptor, and the live region, plus the dashboard and keys staleness bindings. 181 portal tests passing, including three regression tests that push the `HttpSentEvent` by hand. Tick synced 2026-10-19.
 Spec 0013 · `docs/specs/0013-ui-error-handling/index.md` · code in `portal-frontend/src/app/core/errors/`, `portal-frontend/src/app/core/services/`, `gateway/main.py`
 
-### 16. Eval Judge for Quality Scoring · planned · needs a decision · from spec 0011
+### 16. Eval Judge for Quality Scoring · done · GA · from spec 0011
 Stamp a pass or fail on completed requests so the dashboard's quality pass rate card has a real signal source instead of a metric nothing feeds.
 **Done when:** the quality pass rate on the dashboard is computed from judged requests rather than an empty set, and the judge is measurable, costed, and safe to run on every request.
-- [ ] Design it (spec): `/architect eval judge`
+- [x] Design it (spec): `/architect eval judge`
+- [x] Build it: `/develop eval judge` (`evals/judge.py`)
+- [x] Test it: `/test eval judge` (`evals/tests/test_judge.py`)
+Code in `evals/judge.py`
 
-### 18. Prompt Tester for Guardrails · planned · from spec 0013
+### 18. Prompt Tester for Guardrails · in-progress (building) · from spec 0013
 Give the 400 guardrail path a surface that exercises it end to end, so a blocked prompt is reachable in the product instead of only in tests.
 **Done when:** an operator can submit a prompt in the portal, see it blocked by the guardrail with the reason named on screen, and see the telemetry event that followed.
-- [ ] Build it: `/develop prompt tester for guardrails`
+- [x] Design it (spec): `/architect prompt tester for guardrails` → Spec 0019
+- [x] Build it: `/develop prompt tester for guardrails`
+- [ ] Verify it: `/check verify prompt tester for guardrails`
+- [ ] Test it: `/test prompt tester for guardrails`
+Spec 0019 · `docs/specs/0019-prompt-tester-guardrails.md` · code in `gateway/main.py`, `portal-frontend/src/app/features/guardrails/`, `portal-frontend/src/app/core/services/guardrails.service.ts`
 
 ### 19. Java Gateway Core Logic · done · Slice 5
 
@@ -293,6 +313,21 @@ Implement the Java Spring Boot gateway core logic as a complementary gateway ser
 
 Spec 0015 · `docs/specs/0015-java-gateway-core/index.md` · children `0015-java-gateway.md`, `0015-mcp-server.md` · code in `java-services/gateway-java/`, `java-services/mcp-server/`
 
+## Slice 5: Platform Operations
+
+### 23. Persistent Storage on OpenShift · in-progress (designed) · from spec 0017
+Put every stateful part of the stack on durable cluster storage so a restart stops losing tenant records, indexes, and the file integrity baseline.
+**Done when:** a pod restart, reschedule, or redeploy preserves Redis tenant and key state, Splunk configuration and indexed events, and the Tripwire baseline, the collector CA is shared through a Secret without a writable key volume, and the stack still applies with one `oc apply -k`.
+- [x] Design it (spec): `/architect persistent storage on openshift` → Spec 0020
+- [ ] Build it: `/develop persistent storage on openshift`
+   - [ ] Storage knobs, Redis durability, and the restricted security context (AC-1, AC-5, AC-6, AC-7)
+   - [ ] Splunk image, two claims, and the CA Secret with the gateway and aggregator consumers (AC-2, AC-3, AC-7)
+   - [ ] Tripwire StatefulSet with the baked source tree and a fixed hostname (AC-4, AC-7)
+   - [ ] PVC usage alert, then the dev and prod apply checks for restart, retention, certificate, and fresh start (AC-8, AC-9, AC-10)
+- [ ] Verify it: `/check verify persistent storage on openshift`
+- [ ] Test it: `/test persistent storage on openshift`
+Spec 0020 · [0020](../specs/0020-openshift-persistent-storage.md) · manifests in `deploy/kubernetes/`, images in `splunk/` and `tripwire/`
+
 ## Deferred
 Out of scope for the current build pass, kept so the plan stays honest.
 - **Dynamic Routing**: cost and latency based fallback · needs a decision
@@ -303,7 +338,8 @@ Out of scope for the current build pass, kept so the plan stays honest.
 - **Paid plan upgrades**: the upgrade path belongs to the billing slice, not signup · from spec 0016
 - **Provisioning telemetry event**: decide whether tenant creation should extend the typed event schema · from spec 0016
 - **Tenant suspension and account deletion**: needs explicit state transitions before it is built · from spec 0016
-- **Redis persistence and backup for tenant records**: confirm the durability story now that Redis is the tenant registry · from spec 0016
+- **Redis persistence and backup for tenant records**: durability is decided in spec 0020 (append only with a persistent claim), so only backup and restore remain open · from spec 0016/0020
+- **OpenShift storage follow ups**: backups with OADP or Velero, automated CA rotation, volume expansion and a resize runbook, Splunk index retention for `splunk-var`, GitOps with Argo CD, Sealed or External Secrets for the CA, and confirming the production storage class · from spec 0020
 - **Splunk alert_actions.conf allowedDomainList**: configure `allowedDomainList` in alert_actions.conf or Server Settings > Email Settings > Email Domains so email alerts with search results cannot be sent to arbitrary domains · from spec 0014/0017
 
 ## Legend

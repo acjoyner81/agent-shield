@@ -25,7 +25,7 @@ AppDynamics is the chosen observability platform because the team wants applicat
 **Acceptance criteria** (the contract, each criterion is IDed and independently checkable):
 - **AC-1**: All services (redis, gateway-python, gateway-java, mcp-server, portal, splunk, tripwire) deploy to the `agentshield` namespace and reach Ready state.
 - **AC-2**: Stateless services (gateway-python, gateway-java, mcp-server, portal) have HorizontalPodAutoscaler resources that scale between a minimum and maximum replica count based on CPU utilisation.
-- **AC-3**: Redis and Splunk use PersistentVolumeClaims so their data survives pod restarts.
+- **AC-3**: Redis, Splunk, and Tripwire use PersistentVolumeClaims so their data survives pod restarts. The storage design, claim sizes, Splunk CA sharing, and Tripwire identity are specified in [Spec 0020](0020-openshift-persistent-storage.md).
 - **AC-4**: External traffic reaches the portal and the Python gateway through OpenShift Routes.
 - **AC-5**: Container images are built and pushed to the OpenShift internal registry, and deployments reference those images.
 - **AC-6**: Resource requests and limits are set on every container so the scheduler can place pods and prevent runaway usage.
