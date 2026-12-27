@@ -1,0 +1,4 @@
+{
+  "tenant_id": "tenant_alpha",
+  "permissions": "[\"tools:execute\",\"keys:write\",\"billing:admin\",\"telemetry:admin\"]"
+}

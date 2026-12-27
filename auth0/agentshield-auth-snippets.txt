@@ -1,0 +1,35 @@
+AgentShield Auth helper snippets
+===============================
+
+1) FIND THE ACCESS TOKEN (paste in browser DevTools -> Console, on localhost:4200)
+
+Object.entries(localStorage)
+  .filter(([k]) => k.startsWith('@@auth0spajs@@'))
+  .forEach(([k, v]) => {
+    try {
+      const b = JSON.parse(v).body || {};
+      const dec = t => { if (!t) return {}; let p = t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'); p += '='.repeat(-p.length % 4); return JSON.parse(atob(p)); };
+      console.log(k);
+      console.log('  access aud:', dec(b.access_token).aud, '\n  id aud    :', dec(b.id_token).aud);
+      console.log('  access_token:', b.access_token);
+    } catch (e) {}
+  });
+
+Copy the "access_token" whose "access aud" is:  https://api.agentshield.local
+
+
+2) VERIFY IT END TO END (paste in Terminal, replace <PASTE_ACCESS_TOKEN>)
+
+export ACCESS_TOKEN='<PASTE_ACCESS_TOKEN>'
+cd /Users/anthonyjoyner/Documents/Projects/agent-shield
+python auth0/seed_and_verify.py --access-token "$ACCESS_TOKEN" --permissions tools:execute,keys:write,billing:admin
+
+
+3) LOG OUT (paste in browser address bar, then press Enter)
+
+https://dev-zymaiayb0afkpn7n.us.auth0.com/v2/logout?client_id=UMKcEHdjnSVuoZrqEDI158VQ4m3z3uJt&returnTo=http://localhost:4200
+
+
+4) FORCE A FRESH LOGIN (clears Auth0 SSO + asks to re-authenticate)
+
+https://dev-zymaiayb0afkpn7n.us.auth0.com/authorize?client_id=UMKcEHdjnSVuoZrqEDI158VQ4m3z3uJt&response_type=token&redirect_uri=http://localhost:4200&scope=openid&audience=https://api.agentshield.local&prompt=login
