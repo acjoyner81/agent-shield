@@ -35,6 +35,7 @@ from gateway.metering import router as metering_router
 from gateway.dependencies import verify_tenant_quota
 from gateway.keys import router as keys_router
 from gateway.routers.help_assistant import router as help_assistant_router
+from gateway.notifications import router as notifications_router
 from gateway.models import (
     default_model_for,
     registry_model,
@@ -48,7 +49,7 @@ from gateway.mcp_client import (
 )
 from gateway.tenants import read_tenant_config, seed_dev_tenant
 from gateway.metrics import render_metrics
-from config.guardrails.scanner import scan_prompt_injection
+from config.guardrails.scanner import redact_pii, scan_prompt_injection
 
 API_DESCRIPTION = """
 The published surface for integrating with AgentShield. Four contract routes accept
@@ -109,6 +110,7 @@ app.include_router(metering_router)
 app.include_router(keys_router)
 app.include_router(help_assistant_router)
 app.include_router(models_router)
+app.include_router(notifications_router)
 # API aliases served to the Angular portal (nginx forwards /api/ unchanged)
 app.include_router(billing_router, prefix="/api")
 app.include_router(metering_router, prefix="/api")
@@ -654,6 +656,8 @@ def custom_openapi():
         # the six-route machine contract (Spec 0012 AC-5).
         "/v1/models",
         "/v1/models/default",
+        "/v2/chat/completions",
+        "/v2/tools/execute",
     }
     
     paths = openapi_schema.get("paths", {})
@@ -891,6 +895,28 @@ async def execute_tool(
         "trace_id": trace_id,
     }
 
+
+@app.post(
+    "/v2/tools/execute",
+    tags=["tools"],
+    summary="Execute a tenant tool",
+    response_description="The tool result envelope, including the trace id",
+    dependencies=[Depends(require_permission("tools:execute"))],
+)
+async def execute_tool_v2(
+    payload: ToolRequest,
+    tenant_id: Annotated[str, Depends(resolve_active_tenant)],
+    traceparent: Annotated[str, Depends(get_trace_context)],
+    request: Request,
+) -> dict[str, object]:
+    return await execute_tool(
+        payload=payload,
+        tenant_id=tenant_id,
+        traceparent=traceparent,
+        request=request,
+    )
+
+
 def _audit_event_id(item: dict, raw: str) -> str:
     """A short, stable id for an audit row.
 
@@ -1088,12 +1114,18 @@ async def process_llm_request(
         [{"role": "user", "content": payload.prompt}] if payload.prompt else []
     )
     scan_prompt_injection(user_messages)
-    effective_prompt = (
-        payload.prompt
-        or next(
-            (m.get("content") for m in payload.messages if isinstance(m.get("content"), str)),
-            "",
-        )
+
+    redacted_messages: list[dict[str, object]] = []
+    for message in user_messages:
+        content = message.get("content", "")
+        if isinstance(content, str) and settings.meta_pii_redaction_enabled:
+            redacted_content, _changed = redact_pii(content)
+            redacted_messages.append({**message, "content": redacted_content})
+        else:
+            redacted_messages.append(message)
+    effective_prompt = next(
+        (m.get("content") for m in redacted_messages if isinstance(m.get("content"), str)),
+        "",
     )
     tenant_info = verify_rate_limit_and_auth(tenant_id)
     model = payload.model or default_model_for(tenant_id, r)
@@ -1171,3 +1203,17 @@ async def process_llm_request(
         "model": model,
         "response": mock_llm_response,
     }
+
+
+@app.post(
+    "/v2/chat/completions",
+    tags=["llm"],
+    summary="Run a guarded chat completion",
+    response_description="The completion envelope with the cost charged to the tenant",
+    dependencies=[Depends(verify_tenant_quota)],
+)
+async def process_llm_request_v2(
+    payload: LLMRequest,
+    tenant_id: Annotated[str, Depends(resolve_active_tenant)],
+) -> dict[str, object]:
+    return await process_llm_request(payload=payload, tenant_id=tenant_id)

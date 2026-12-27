@@ -245,7 +245,7 @@ def test_tenant_id_header_is_not_an_accepted_parameter(schema):
 # ---------------------------------------------------------------------------
 
 SECRET_SHAPES = [
-    re.compile(r"sk_live_[A-Za-z0-9]{8,}"),
+    re.compile(r"ash_live_[A-Za-z0-9]{8,}"),
     re.compile(r"eyJ[A-Za-z0-9_-]{10,}"),
     re.compile(r"whsec_[A-Za-z0-9]{8,}"),
     re.compile(r"AKIA[0-9A-Z]{12,}"),
@@ -272,7 +272,7 @@ def test_key_example_does_not_return_a_live_secret(schema):
     """
     example = schema["components"]["schemas"]["APIKeyResponse"]["examples"][0]["value"]
     prefix = example["key_prefix"]
-    assert prefix.startswith("sk_live_")
+    assert prefix.startswith("ash_live_")
     assert prefix == _mask_prefix(prefix)
-    assert not re.fullmatch(r"sk_live_[A-Za-z0-9_-]{20,}", prefix)
+    assert not re.fullmatch(r"ash_live_[A-Za-z0-9_-]{20,}", prefix)
     assert not example.get("secret_key")

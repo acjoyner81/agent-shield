@@ -13,6 +13,7 @@ class TestQuotaConcurrency:
         os.environ["DEV_MODE"] = "true"
         
         mock_redis_client = AsyncMock()
+        mock_redis_client.hgetall.return_value = {"rate_limit_rpm": "60", "daily_budget_usd": "10.0"}
         request_counter = 0
         
         async def mock_get(key):

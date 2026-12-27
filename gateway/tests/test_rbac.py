@@ -376,7 +376,7 @@ def _seed_api_key(secret, permissions, tenant="tenant_rbac"):
     key_id = "key_machine_1"
     meta = {
         "name": "machine principal",
-        "prefix": "sk_live_••••••••••••abcd",
+        "prefix": "ash_live_••••••••••••abcd",
         "created_at": "2026-09-23T00:00:00+00:00",
         "status": "Active",
         "version": 1,

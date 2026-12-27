@@ -104,6 +104,11 @@ def scrub_value(value: Any) -> Any:
     return value
 
 
+def scrub_pii_dict(d: dict[str, Any]) -> dict[str, Any]:
+    """Alias for scrub_value applied to dictionaries."""
+    return scrub_value(d)
+
+
 def scrub_payload(raw: str) -> str:
     """Scrub one queued payload, leaving it byte-identical if it is not JSON."""
     try:

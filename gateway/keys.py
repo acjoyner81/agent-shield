@@ -92,7 +92,7 @@ class APIKeyResponse(BaseModel):
                     "value": {
                         "key_id": "key_9f3ac21b",
                         "name": "ci-pipeline",
-                        "key_prefix": "sk_live_••••••••••••unqb",
+                        "key_prefix": "ash_live_••••••••••••unqb",
                         "created_at": "2026-09-24T10:15:00+00:00",
                         "status": "Active",
                         "version": 1,
@@ -116,11 +116,12 @@ def _iso_now() -> str:
 
 
 def _mask_prefix(raw_secret: str) -> str:
-    return f"{raw_secret[:8]}••••••••••••{raw_secret[-4:]}"
+    prefix = "ash_live_" if raw_secret.startswith("ash_live_") else "sk_live_"
+    return f"{prefix}••••••••••••{raw_secret[-4:]}"
 
 
 def _new_secret() -> str:
-    return f"sk_live_{secrets.token_urlsafe(24)}"
+    return f"ash_live_{secrets.token_urlsafe(24)}"
 
 
 def _key_digest(raw_secret: str) -> str:

@@ -83,7 +83,11 @@ def seed_key(
 def _body(method, path):
     if path == "/v1/chat/completions":
         return {"prompt": "hello"}
+    if path == "/v2/chat/completions":
+        return {"prompt": "hello"}
     if path == "/v1/tools/execute":
+        return {"tool_name": "lookup_order", "params": {}}
+    if path == "/v2/tools/execute":
         return {"tool_name": "lookup_order", "params": {}}
     return None
 
@@ -94,6 +98,17 @@ def _call(method, path, headers):
     if _body(method, path) is not None:
         kwargs["json"] = _body(method, path)
     return call(path, **kwargs)
+
+
+def test_versioned_tool_execute_accepts_a_scoped_machine_key(fake_redis):
+    """The versioned /v2 tool surface delegates to the same handler and authz path."""
+    seed_key(fake_redis)
+
+    with patch("gateway.rate_limit.check_token_bucket", return_value=(True, 59, 60, 1, 0)):
+        response = _call("post", "/v2/tools/execute", MACHINE_HEADERS)
+
+    assert response.status_code != 401, "POST /v2/tools/execute rejected a machine key"
+    assert response.status_code != 403, "POST /v2/tools/execute denied a scoped machine key"
 
 
 @pytest.mark.parametrize("method,path", CONTRACT_CALLS)

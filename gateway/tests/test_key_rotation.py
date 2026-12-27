@@ -349,7 +349,7 @@ def test_machine_principal_rbac_enforcement(stub_telemetry):
 
 def test_unknown_key_rejected_and_tenant_bound_from_store(stub_telemetry):
     """AC-8: unknown keys are 401; a spoofed X-Tenant-ID never wins."""
-    bogus = _call_tool("sk_live_not_a_real_key")
+    bogus = _call_tool("ash_live_not_a_real_key")
     assert bogus.status_code == 401
     assert "Unknown API key" in bogus.json()["detail"]
     assert stub_telemetry["request_completed"].call_count == 0

@@ -156,3 +156,18 @@ def test_chat_completions_rate_limit(fake_redis):
         )
     assert response.status_code == 429
     assert "Tenant rate limit exceeded" in response.json()["detail"]
+
+def test_chat_completions_v2_budget_exceeded(fake_redis):
+    """Verify /v2/chat/completions delegates to the guarded handler and 402s on budget."""
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    fake_redis.set(f"budget:tenant_alpha:{today}", "100.0")
+    with patch("gateway.rate_limit.check_token_bucket", return_value=(True, 59, 60, 1, 0)):
+        response = client.post(
+            "/v2/chat/completions",
+            headers={"Authorization": "Bearer dev-mock-token"},
+            json={"prompt": "Test query"},
+        )
+    assert response.status_code == 402
+    detail = response.json()["detail"]
+    assert detail["error"] == "Tenant budget limit exceeded"
+
