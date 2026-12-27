@@ -30,9 +30,23 @@ spec:
       labels:
         app: splunk
     spec:
+      securityContext:
+        runAsNonRoot: true
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: splunk
           image: splunk/splunk:latest
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: false
+            seccompProfile:
+              type: RuntimeDefault
           ports:
             - containerPort: 8000
             - containerPort: 8088
@@ -44,6 +58,8 @@ spec:
               value: "--accept-license"
             - name: SPLUNK_GENERAL_TERMS
               value: "--accept-sgt-current-at-splunk-com"
+            - name: SPLUNK_HEC_CA
+              value: /etc/agentshield/splunk-ca/ca.crt
           resources:
             requests:
               cpu: 500m
@@ -56,6 +72,13 @@ spec:
               mountPath: /opt/splunk/etc
             - name: splunk-var
               mountPath: /opt/splunk/var
+            - name: splunk-ca
+              mountPath: /opt/splunk/ca
+              readOnly: true
+      volumes:
+        - name: splunk-ca
+          secret:
+            secretName: agentshield-splunk-ca
   volumeClaimTemplates:
     - metadata:
         name: splunk-etc
@@ -71,3 +94,6 @@ spec:
         resources:
           requests:
             storage: 20Gi
+  persistentVolumeClaimRetentionPolicy:
+    enabled: true
+    whenDeleted: Retain

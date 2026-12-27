@@ -36,6 +36,9 @@ spec:
                 name: agentshield-config
             - secretRef:
                 name: agentshield-secrets
+          env:
+            - name: SPLUNK_HEC_CA
+              value: /etc/agentshield/splunk-ca/ca.crt
           resources:
             requests:
               cpu: 250m
@@ -55,6 +58,14 @@ spec:
               port: 8000
             initialDelaySeconds: 10
             periodSeconds: 5
+          volumeMounts:
+            - name: splunk-ca
+              mountPath: /etc/agentshield/splunk-ca
+              readOnly: true
+      volumes:
+        - name: splunk-ca
+          secret:
+            secretName: agentshield-splunk-ca
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler

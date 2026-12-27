@@ -3,3 +3,25 @@ kind: Kustomization
 namespace: acjoyner-dev
 resources:
   - ../../base
+# The base ServiceMonitors select their own namespace (agentshield). The dev
+# environment runs the workloads in acjoyner-dev, so point their selectors
+# there. Prod and the base keep the agentshield default.
+patches:
+  - target:
+      group: monitoring.coreos.com
+      version: v1
+      kind: ServiceMonitor
+      name: agentshield-gateways
+    patch: |-
+      - op: replace
+        path: /spec/namespaceSelector/matchNames/0
+        value: acjoyner-dev
+  - target:
+      group: monitoring.coreos.com
+      version: v1
+      kind: ServiceMonitor
+      name: agentshield-java-gateway
+    patch: |-
+      - op: replace
+        path: /spec/namespaceSelector/matchNames/0
+        value: acjoyner-dev

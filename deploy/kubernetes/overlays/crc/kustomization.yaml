@@ -1,0 +1,132 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Storage-only overlay for CRC (OpenShift Local).
+#
+# The stock CRC VM is 10.75 GiB of RAM and 31 GiB of disk. The OpenShift
+# control plane alone reserves ~9.9 GiB of node memory, so the full
+# AgentShield stack (~4.1 GiB of requests) cannot schedule. This overlay
+# keeps Redis, the smallest stateful service, and scales everything else to
+# zero. Use it to exercise the parts of Spec 0020 that need only a default
+# StorageClass: claim binding, fsGroup, restart persistence, and StatefulSet
+# claim retention. Run the Splunk, collector-CA, and PVC-alert criteria on
+# the shared cluster.
+#
+# Apply with:
+#   oc apply -k deploy/kubernetes/overlays/crc
+#
+# The CRC storage class is:
+#   crc-csi-hostpath-provisioner (default, Retain, WaitForFirstConsumer)
+# Because it is WaitForFirstConsumer, a PVC stays Pending until its pod is
+# scheduled. That is expected, not the "PVC Pending" failure in the runbook.
+
+namespace: agentshield
+
+resources:
+  - ../../base
+  - namespace.yaml
+
+patches:
+  # Delete the HPAs for the scaled-down Deployments. If they stay, each HPA
+  # immediately restores its Deployment to minReplicas and the pods cannot
+  # schedule.
+  - target: {group: autoscaling, version: v2, kind: HorizontalPodAutoscaler, name: gateway-python}
+    patch: |-
+      $patch: delete
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: gateway-python
+  - target: {group: autoscaling, version: v2, kind: HorizontalPodAutoscaler, name: gateway-java}
+    patch: |-
+      $patch: delete
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: gateway-java
+  - target: {group: autoscaling, version: v2, kind: HorizontalPodAutoscaler, name: mcp-server}
+    patch: |-
+      $patch: delete
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: mcp-server
+  - target: {group: autoscaling, version: v2, kind: HorizontalPodAutoscaler, name: portal}
+    patch: |-
+      $patch: delete
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: portal
+
+  # Scale every non-storage Deployment to zero.
+  - target: {group: apps, version: v1, kind: Deployment, name: gateway-python}
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+  - target: {group: apps, version: v1, kind: Deployment, name: gateway-java}
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+  - target: {group: apps, version: v1, kind: Deployment, name: mcp-server}
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+  - target: {group: apps, version: v1, kind: Deployment, name: portal}
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+  - target: {group: apps, version: v1, kind: Deployment, name: telemetry-aggregator}
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+
+  # Splunk and Tripwire stay defined so their SSC/claim behaviour can be
+  # inspected, but they need custom images and far more memory than CRC has.
+  - target: {group: apps, version: v1, kind: StatefulSet, name: splunk}
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+  - target: {group: apps, version: v1, kind: StatefulSet, name: tripwire}
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+
+  # Redis is the Spec 0020 tracer bullet. Shrink its claim and requests so it
+  # fits the CRC VM. The base manifest already runs redis-server with AOF and
+  # a restricted-v2 security context.
+  - target: {group: apps, version: v1, kind: StatefulSet, name: redis}
+    patch: |-
+      - op: replace
+        path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage
+        value: 1Gi
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: 50m
+      # Keep the request under CRC's ~20 Mi of free *request* headroom.
+      # The node has plenty of unused physical memory; the scheduler is
+      # constrained only by the control plane's reserved requests.
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: 16Mi
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: 256Mi
+
+  # Shrink the Splunk claims for a local run. Splunk stays at zero replicas
+  # because it needs a custom image and far more memory than CRC has.
+  - target: {group: apps, version: v1, kind: StatefulSet, name: splunk}
+    patch: |-
+      - op: replace
+        path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage
+        value: 1Gi
+      - op: replace
+        path: /spec/volumeClaimTemplates/1/spec/resources/requests/storage
+        value: 5Gi

@@ -1,9 +1,22 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentshield-tripwire
+  namespace: agentshield
+  labels:
+    app: tripwire
+spec:
+  clusterIP: None
+  selector:
+    app: tripwire
+---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: tripwire
   namespace: agentshield
 spec:
+  serviceName: agentshield-tripwire
   replicas: 1
   selector:
     matchLabels:
@@ -13,9 +26,31 @@ spec:
       labels:
         app: tripwire
     spec:
+      hostname: agentshield-fim
+      securityContext:
+        runAsNonRoot: true
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: tripwire
           image: agentshield/tripwire:latest
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: false
+            seccompProfile:
+              type: RuntimeDefault
+          env:
+            - name: SITE_KEY_PASSPHRASE
+              value: "AgentShieldSiteKey123!"
+            - name: LOCAL_KEY_PASSPHRASE
+              value: "AgentShieldLocalKey123!"
+            - name: CHECK_INTERVAL_SECONDS
+              value: "300"
           resources:
             requests:
               cpu: 50m
@@ -23,3 +58,26 @@ spec:
             limits:
               cpu: 200m
               memory: 256Mi
+          volumeMounts:
+            - name: tripwire-data
+              mountPath: /var/lib/tripwire
+            - name: tripwire-keys
+              mountPath: /etc/tripwire
+  volumeClaimTemplates:
+    - metadata:
+        name: tripwire-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+    - metadata:
+        name: tripwire-keys
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+  persistentVolumeClaimRetentionPolicy:
+    enabled: true
+    whenDeleted: Retain

@@ -2,7 +2,7 @@ apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: agentshield-gateways
-  namespace: acjoyner-dev
+  namespace: agentshield
   labels:
     release: prometheus
 spec:
@@ -11,7 +11,7 @@ spec:
       app: gateway-python
   namespaceSelector:
     matchNames:
-      - acjoyner-dev
+      - agentshield
   endpoints:
     - port: http
       path: /metrics
@@ -21,7 +21,7 @@ apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: agentshield-java-gateway
-  namespace: acjoyner-dev
+  namespace: agentshield
   labels:
     release: prometheus
 spec:
@@ -30,7 +30,7 @@ spec:
       app: gateway-java
   namespaceSelector:
     matchNames:
-      - acjoyner-dev
+      - agentshield
   endpoints:
     - port: http
       path: /actuator/prometheus
