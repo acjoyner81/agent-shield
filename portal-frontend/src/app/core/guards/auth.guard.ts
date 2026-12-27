@@ -19,7 +19,7 @@ import { SESSION_REDIRECT_LATCH_KEY } from '../errors/error-state.service';
  * after the transaction is consumed throws, is swallowed below, and the claims
  * read still finds the token the successful call cached.
  */
-const hasRedirectCallback = (): boolean =>
+export const hasRedirectCallback = (): boolean =>
   new URLSearchParams(window.location.search).has('code') &&
   new URLSearchParams(window.location.search).has('state');
 

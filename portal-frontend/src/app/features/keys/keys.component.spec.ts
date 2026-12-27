@@ -10,15 +10,11 @@ import { NotificationService } from '../../core/errors/error-state.service';
  * The "Protection status" panel must not claim a control the gateway lacks.
  *
  * The panel is customer facing, so every row is a statement about what the
- * gateway actually does to a request. One of them was wrong: PII redaction
- * rendered a green dot and "Enabled" while `redact_pii` and
- * `sanitize_llm_response` exist in `config/guardrails/scanner.py` and are never
- * called from the request path. A security product that tells a customer its
- * data is being scrubbed when it is not is worse than showing nothing.
- *
- * These assertions are the tripwire. Re-enabling the row is correct only once
- * `main.py` calls the helpers, and it should be a deliberate change to this file
- * rather than a quiet edit to the template.
+ * gateway actually does to a request. The tripwire caught PII redaction claiming
+ * a green dot and "Enabled" while the helpers in `config/guardrails/scanner.py`
+ * were never called from the request path. The guarded chat path now calls
+ * `redact_pii`, so the row is allowed to read Enabled again, but only as a
+ * deliberate change to this file rather than a quiet edit to the template.
  */
 describe('KeysComponent protection status claims', () => {
   let httpMock: HttpTestingController;
@@ -41,23 +37,22 @@ describe('KeysComponent protection status claims', () => {
 
   afterEach(() => httpMock.verify());
 
-  it('does not claim PII redaction is enabled', () => {
+  it('claims PII redaction is enabled once the request path redacts', () => {
     const row = [...element.querySelectorAll('.guardrail')].find((r) =>
       r.textContent?.includes('PII redaction'),
     );
 
     expect(row).toBeDefined();
-    expect(row!.textContent).toContain('Not applied');
-    expect(row!.textContent).not.toContain('Enabled');
-    // A green dot is the visual claim; it must not sit beside this row.
-    expect(row!.querySelector('.green-dot')).toBeNull();
+    expect(row!.textContent).toContain('Enabled');
+    // A green dot is the visual claim; it sits beside this row now that the
+    // guarded request path calls the redaction helper.
+    expect(row!.querySelector('.green-dot')).not.toBeNull();
   });
 
-  it('tells the user not to send personal data yet', () => {
-    // Silence would let the row read as a minor caveat. The customer has to be
-    // told what it costs them, because the rest of the page invites them to
-    // build against this gateway.
-    expect(element.textContent).toContain('not applied to request or response traffic');
+  it('tells the user how redaction rewrites values', () => {
+    // The customer has to be told what the redaction produces, because the rest
+    // of the page invites them to build against this gateway.
+    expect(element.textContent).toContain('applied before the model sees the prompt');
   });
 
   it('still reports the guards that are genuinely wired', () => {
@@ -69,7 +64,7 @@ describe('KeysComponent protection status claims', () => {
 
     expect(enabled.some((t) => t.includes('Prompt injection filter'))).toBeTrue();
     expect(enabled.some((t) => t.includes('Budget enforcement'))).toBeTrue();
-    expect(enabled.some((t) => t.includes('PII redaction'))).toBeFalse();
+    expect(enabled.some((t) => t.includes('PII redaction'))).toBeTrue();
   });
 });
 

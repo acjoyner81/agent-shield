@@ -66,6 +66,9 @@ export class App {
   }
 
   private titleFor(url: string): string {
+    if (url.includes('guardrails')) {
+      return 'Prompt tester';
+    }
     return url.includes('logs')
       ? 'Observability'
       : url.includes('keys')
@@ -82,7 +85,9 @@ export class App {
                   ? 'Documentation assistant'
                 : url.includes('docs')
                   ? 'Help center'
-                  : 'Overview';
+                  : url.includes('admin')
+                    ? 'Load test'
+                    : 'Overview';
   }
 
   readonly healthLabel = computed(() => {
