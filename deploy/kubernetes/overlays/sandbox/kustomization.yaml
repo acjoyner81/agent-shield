@@ -1,0 +1,95 @@
+# Sandbox overlay: dev stack on the shared OpenShift sandbox cluster.
+#
+# Differences from ../dev:
+#  - Images point at the acjoyner-dev project in the internal registry
+#    (default-route-.../acjoyner-dev/<image>) instead of the agentshield/
+#    namespace repo. Build them in-cluster, e.g.:
+#      oc new-build --binary --strategy=docker --name=gateway-python -n acjoyner-dev
+#      oc start-build gateway-python --from-dir=<staged-context> --follow
+#    (staged contexts are documented in the deploy runbook / git history;
+#    gateway-python's Dockerfile must be at the context root)
+#  - DEV_MODE=true + APP_ENV=development so the dev stand-in tokens work
+#    (sandbox only — never on a shared/production cluster).
+#  - Portal runs unprivileged nginx on 8080 (base fix; compose maps 4200:8080).
+#  - Sandbox quota (compute-deploy requests.cpu=3): HPAs pinned to minReplicas 1
+#    and Splunk requests trimmed, otherwise replica count exhausts the quota
+#    and new pods fail with "exceeded quota: compute-deploy".
+#  - Splunk scaled to 0 in the sandbox: its entrypoint wrapper uses sudo to
+#    seed certificates, which restricted SCC forbids (random UID range, no
+#    anyuid). The telemetry aggregator still runs and dead-letters safely.
+#    On CRC/prod (runAsUser = splunk available) set replicas back to 1.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: acjoyner-dev
+resources:
+  - ../dev
+
+images:
+  - name: image-registry.openshift-image-registry.svc:5000/agentshield/gateway-python
+    newName: default-route-openshift-image-registry.apps.rm2.thpm.p1.openshiftapps.com/acjoyner-dev/gateway-python
+  - name: image-registry.openshift-image-registry.svc:5000/agentshield/gateway-java
+    newName: default-route-openshift-image-registry.apps.rm2.thpm.p1.openshiftapps.com/acjoyner-dev/gateway-java
+  - name: image-registry.openshift-image-registry.svc:5000/agentshield/mcp-server
+    newName: default-route-openshift-image-registry.apps.rm2.thpm.p1.openshiftapps.com/acjoyner-dev/mcp-server
+  - name: image-registry.openshift-image-registry.svc:5000/agentshield/portal
+    newName: default-route-openshift-image-registry.apps.rm2.thpm.p1.openshiftapps.com/acjoyner-dev/portal
+  - name: agentshield/tripwire
+    newName: default-route-openshift-image-registry.apps.rm2.thpm.p1.openshiftapps.com/acjoyner-dev/tripwire
+  # Custom Splunk image (entrypoint wrapper issues the HEC collector cert from
+  # the agentshield-splunk-ca Secret); stock splunk/splunk cannot verify.
+  - name: splunk/splunk
+    newName: default-route-openshift-image-registry.apps.rm2.thpm.p1.openshiftapps.com/acjoyner-dev/splunk
+
+patches:
+  - target:
+      kind: ConfigMap
+      name: agentshield-config
+    patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: agentshield-config
+      data:
+        DEV_MODE: "true"
+        APP_ENV: "development"
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: gateway-java
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: gateway-python
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: mcp-server
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: portal
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+  - target:
+      kind: StatefulSet
+      name: splunk
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: 100m
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: 1Gi

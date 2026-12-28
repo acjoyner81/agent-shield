@@ -36,6 +36,11 @@ spec:
                 name: agentshield-config
             - secretRef:
                 name: agentshield-secrets
+          env:
+            # application.yml defaults host to `redis` (the compose service
+            # name); in Kubernetes the StatefulSet Service is agentshield-redis.
+            - name: SPRING_DATA_REDIS_HOST
+              value: agentshield-redis
           resources:
             requests:
               cpu: 250m
