@@ -14,10 +14,11 @@
 #  - Sandbox quota (compute-deploy requests.cpu=3): HPAs pinned to minReplicas 1
 #    and Splunk requests trimmed, otherwise replica count exhausts the quota
 #    and new pods fail with "exceeded quota: compute-deploy".
-#  - Splunk scaled to 0 in the sandbox: its entrypoint wrapper uses sudo to
-#    seed certificates, which restricted SCC forbids (random UID range, no
-#    anyuid). The telemetry aggregator still runs and dead-letters safely.
-#    On CRC/prod (runAsUser = splunk available) set replicas back to 1.
+#  - Splunk: restricted SCC forbids runAsUser=41800 and sudo, and the Ansible
+#    provisioning roles escalate to root (become_user: root), so the sandbox
+#    boots splunkd directly (SPLUNK_DIRECT_BOOT=1 in the wrapper) as the pod
+#    UID with SPLUNK_USER set to the numeric UID. HEC TLS is verified against
+#    the agentshield-splunk-ca Secret (modern sslKeysfile fields on 10.9).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: acjoyner-dev
@@ -59,12 +60,18 @@ patches:
       - op: replace
         path: /spec/minReplicas
         value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 1
   - target:
       kind: HorizontalPodAutoscaler
       name: gateway-python
     patch: |-
       - op: replace
         path: /spec/minReplicas
+        value: 1
+      - op: replace
+        path: /spec/maxReplicas
         value: 1
   - target:
       kind: HorizontalPodAutoscaler
@@ -73,6 +80,9 @@ patches:
       - op: replace
         path: /spec/minReplicas
         value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 1
   - target:
       kind: HorizontalPodAutoscaler
       name: portal
@@ -80,13 +90,30 @@ patches:
       - op: replace
         path: /spec/minReplicas
         value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 1
   - target:
       kind: StatefulSet
       name: splunk
     patch: |-
       - op: replace
         path: /spec/replicas
-        value: 0
+        value: 1
+      - op: add
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Always
+      # Restricted SCC assigns UID 1003720000 in this namespace (no passwd
+      # entry, so whoami prints the number). The Splunk entrypoint and its
+      # Ansible roles key privilege-escalation decisions off the service
+      # username; naming that numeric UID as SPLUNK_USER makes them treat
+      # the pod user as the service user and skip sudo escalation.
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: {name: SPLUNK_USER, value: "1003720000"}
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: {name: SPLUNK_DIRECT_BOOT, value: "1"}
       - op: replace
         path: /spec/template/spec/containers/0/resources/requests/cpu
         value: 100m

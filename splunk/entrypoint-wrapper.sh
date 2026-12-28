@@ -53,6 +53,26 @@ OPENSSL=/opt/splunk/bin/openssl
 log() { printf '[Splunk Wrapper] %s\n' "$*"; }
 die() { printf '[Splunk Wrapper] FATAL: %s\n' "$*" >&2; exit 1; }
 
+# Restricted-SCC mode (OpenShift sandbox): the pod runs as a random UID that
+# is not root and not in sudoers, so real sudo only fails. Shim it: chown is a
+# no-op (files are already owned by the pod UID), `-u <user>` is dropped,
+# leading VAR=value assignments are exported, and a failed chmod/chown (file
+# owned by the image's splunk user but group-writable for our gid 0) is
+# tolerated instead of aborting the boot.
+if [ "$(id -u)" != "0" ]; then
+  sudo() {
+    case "${1:-}" in
+      chown) return 0 ;;
+    esac
+    if [ "${1:-}" = "-u" ]; then shift 2; fi
+    while [ $# -gt 0 ]; do
+      case "$1" in *=*) export "$1"; shift ;; *) break ;; esac
+    done
+    _cmd="${1:-}"
+    "$@" || { case "$_cmd" in chmod|chown) return 0 ;; esac; return 1; }
+  }
+fi
+
 [ -n "${SPLUNK_PASSWORD:-}" ] || die "SPLUNK_PASSWORD is not set; refusing to start."
 
 # The leaf's passphrase has to be stable across recreates, because Splunk's
@@ -175,6 +195,8 @@ subjectAltName = @alt_names
 [alt_names]
 DNS.1 = splunk
 DNS.2 = localhost
+DNS.3 = agentshield-splunk
+DNS.4 = splunk-0
 IP.1 = 127.0.0.1
 CNF
 
@@ -274,8 +296,15 @@ missing = sorted(set(wanted) - set(patched))
 if missing:
     sys.exit("the Splunk defaults hec block has no key(s): %s" % ", ".join(missing))
 
-open(path, "w").write("\n".join(out) + "\n")
-print("[Splunk Wrapper] patched hec.cert and hec.password in %s" % path)
+try:
+    open(path, "w").write("\n".join(out) + "\n")
+    print("[Splunk Wrapper] patched hec.cert and hec.password in %s" % path)
+except PermissionError:
+    # Restricted-SCC sandbox: the image file can be read-only for the pod UID
+    # (SELinux category on the image layer) despite permissive mode bits. Do
+    # not abort the boot; the wrapper's post-boot REST applier below points
+    # the collector at the issued certificate once splunkd is up.
+    print("[Splunk Wrapper] WARN defaults file not writable; will configure HEC cert via REST after boot")
 PY
 
 # ---------------------------------------------------------------------------
@@ -298,6 +327,96 @@ sudo mkdir -p /opt/splunk/etc/apps
 sudo rm -rf "$APP_DST"
 sudo cp -R "$APP_SRC" "$APP_DST"
 sudo test -f "${APP_DST}/default/savedsearches.conf" || die "staging the saved searches app failed."
+
+# ---------------------------------------------------------------------------
+# 5. Direct bootstrap (restricted SCC only, SPLUNK_DIRECT_BOOT=1)
+#
+# The Ansible provisioning roles escalate to root (become_user: root) and
+# chown the tree via sudo; under OpenShift restricted SCC the pod runs as a
+# random UID that can never sudo, so provisioning cannot complete there.
+# Direct-boot skips Ansible entirely: write the minimal first-boot config
+# (admin user-seed, management/web server, HEC with the issued certificate)
+# into etc/system/local on the PVC, start splunkd as the pod UID, and stream
+# its stderr log in the foreground like the stock entrypoint does. The
+# normal (root/splunk-user) path still uses the Ansible entrypoint below.
+# ---------------------------------------------------------------------------
+if [ "${SPLUNK_DIRECT_BOOT:-}" = "1" ]; then
+  log "SPLUNK_DIRECT_BOOT=1: skipping Ansible provisioning, bootstrapping splunkd directly"
+  # The image ships an empty etc/ and a full skeleton at /opt/splunk-etc;
+  # the stock entrypoint/Ansible copies it into place on first boot. Seed
+  # the PVC from the skeleton when splunk.version is absent (cp -R merges,
+  # preserving the auth/app files staged above). Fall back to an empty
+  # splunk-launch.conf, which is all the CLI strictly checks for.
+  if [ ! -f /opt/splunk/etc/splunk.version ] && [ -f /opt/splunk-etc/splunk.version ]; then
+    log "seeding /opt/splunk/etc from the image skeleton at /opt/splunk-etc"
+    sudo cp -R /opt/splunk-etc/. /opt/splunk/etc/
+  fi
+  if [ ! -f /opt/splunk/etc/splunk-launch.conf ]; then
+    log "creating empty splunk-launch.conf for first-boot bootstrap"
+    sudo touch /opt/splunk/etc/splunk-launch.conf
+  fi
+  LOCAL_DIR=/opt/splunk/etc/system/local
+  sudo mkdir -p "$LOCAL_DIR"
+  sudo tee "$LOCAL_DIR/user-seed.conf" >/dev/null <<EOF
+[user_info]
+USERNAME = admin
+PASSWORD = ${SPLUNK_PASSWORD}
+EOF
+  sudo tee "$LOCAL_DIR/server.conf" >/dev/null <<'EOF'
+[general]
+serverName = splunk
+mgmtPort = 8089
+
+[httpServer]
+enableSplunkWebSSL = false
+EOF
+  sudo tee "$LOCAL_DIR/inputs.conf" >/dev/null <<EOF
+[http://default]
+enableSSL = 1
+port = 8088
+disabled = 0
+cert = ${HEC_PEM}
+password = ${HEC_PASSPHRASE}
+serverCert = ${HEC_PEM}
+sslKeysfile = ${HEC_PEM}
+sslKeysfilePassword = ${HEC_PASSPHRASE}
+
+[http://agentshield]
+token = ${SPLUNK_HEC_TOKEN:-}
+disabled = 0
+index = main
+EOF
+  # Splunkd refuses to start over a stale pid/lock from a previous container.
+  sudo rm -f /opt/splunk/var/run/splunkd.pid
+  /opt/splunk/bin/splunk start --accept-license --answer-yes --no-prompt \
+    || die "splunkd failed to start"
+  log "splunkd started; streaming splunkd_stderr.log"
+  exec tail -n 0 -F /opt/splunk/var/log/splunk/splunkd_stderr.log
+fi
+
+# Post-boot HEC cert applier (fallback for step 3): when the defaults file
+# could not be patched (read-only for the pod UID under restricted SCC), the
+# collector starts with Splunk's generated default certificate, which has no
+# SANs and cannot verify. Once splunkd is up, point the collector at the
+# issued certificate via the management REST API. Runs every boot in the
+# background and is idempotent; on writable filesystems step 3 already did
+# this via provisioning and the POST simply re-asserts the same values.
+if [ "${SPLUNK_DIRECT_BOOT:-}" != "1" ]; then
+(
+  for _try in $(seq 1 60); do
+    if curl -sk -f -u "admin:${SPLUNK_PASSWORD}" \
+         -d "serverCert=${HEC_PEM}" -d "sslKeysfile=${HEC_PEM}" \
+         -d "sslKeysfilePassword=${HEC_PASSPHRASE}" \
+         -d "cert=${HEC_PEM}" -d "password=${HEC_PASSPHRASE}" \
+         -d "enableSSL=1" -d "disabled=0" \
+         -X POST "https://localhost:8089/services/data/inputs/http/http" >/dev/null 2>&1; then
+      printf '[Splunk Wrapper] HEC certificate configured via REST\n'
+      break
+    fi
+    sleep 10
+  done
+) &
+fi
 
 # Execute official Splunk entrypoint
 if [ $# -eq 0 ]; then

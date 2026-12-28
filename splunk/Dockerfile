@@ -15,9 +15,17 @@ USER root
 RUN chmod 755 /sbin/entrypoint-wrapper.sh \
     && mkdir -p /opt/splunk/etc /opt/splunk/var /opt/splunk/ca /opt/splunk/ca-share \
     && chown -R splunk:splunk /opt/splunk/etc /opt/splunk/var /opt/splunk/ca /opt/agentshield-apps \
-    && chgrp -R 0 /opt/splunk/ca-share /opt/ansible/inventory \
+    && chgrp -R 0 /opt/splunk/ca-share /opt/ansible/inventory /opt/container_artifact \
     && chmod -R g=u /opt/splunk/ca-share /opt/ansible/inventory \
-    && chmod o+w /opt/ansible/inventory/splunk_defaults_linux.yml
+    && chmod g+w /opt/container_artifact \
+    && chgrp 0 /opt/ansible && chmod g+w /opt/ansible \
+    && chmod o+w /opt/ansible/inventory/splunk_defaults_linux.yml \
+    && sed -i -e "s,^become\s*=.*,become = false," /opt/ansible/ansible.cfg \
+    && if [ -d /opt/splunk/share/splunk/search_mrsparkle/modules.new ]; then mv /opt/splunk/share/splunk/search_mrsparkle/modules.new /opt/splunk/share/splunk/search_mrsparkle/modules; fi
+
+# Random-UID pods have no passwd entry, so HOME defaults to / and Ansible
+# cannot create ~/.ansible/tmp; /tmp is writable under restricted SCC.
+ENV HOME=/tmp
 
 USER splunk
 
