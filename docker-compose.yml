@@ -176,7 +176,7 @@ services:
       dockerfile: Dockerfile
     container_name: agentshield-frontend
     ports:
-      - "4200:80"  # Exposes web UI on http://localhost:4200 (change to "3000:3000" for React/Vite dev mode)
+      - "4200:8080"  # Exposes web UI on http://localhost:4200 (nginx listens on unprivileged 8080)
     environment:
       - API_URL=http://localhost:8000
     depends_on:
