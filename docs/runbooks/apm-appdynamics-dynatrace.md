@@ -201,9 +201,21 @@ curl -s -X POST http://localhost:4318/v1/traces \
   -d '{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"apm-smoke-test"}}]},"scopeSpans":[{"spans":[{"traceId":"5B8EFFF798038103D269B633813FC60C","spanId":"EEE19B7EC3C1B174","name":"smoke-test","kind":1,"startTimeUnixNano":"1700000000000000000","endTimeUnixNano":"1700000001000000000"}]}]}]}'
 
 # point an app at the collector (in-cluster endpoint)
-#   OTEL_EXPORTER_OTLP_ENDPOINT=http://dynatrace-otlp-collector.agentshield:4317
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://dynatrace-otlp-collector:4317
 #   OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 ```
+
+**As deployed 2026-12-30 (tenant `jdq40853`, acjoyner-dev):** collector applied from
+`dynatrace-collector.yaml` (namespace rewritten to `acjoyner-dev`), live ConfigMap
+`DYNATRACE_API_URL=https://jdq40853.live.dynatrace.com/api/v2/otlp`, `DT_API_TOKEN` in
+`agentshield-secrets`. Java services carry `micrometer-tracing-bridge-otel` and export via
+`MANAGEMENT_OTLP_TRACING_ENDPOINT=http://dynatrace-otlp-collector:4317/v1/traces` with
+`MANAGEMENT_TRACING_SAMPLING_PROBABILITY=1.0` (set per-deployment). Verify: traffic →
+collector logs show no exporter errors; spans appear in Dynatrace under the service names
+(`gateway-java`, `agentshield-mcp-server`). A platform token (`dt0s16…`) was pasted into
+chat during setup — **rotate it** and replace with a scoped API token
+(`openTelemetryTrace.ingest` + `metrics.ingest`) via
+`oc patch secret agentshield-secrets -p '{"stringData":{"DT_API_TOKEN":"…"}}'` + collector restart.
 
 Expected evidence: the collector log shows the export without errors, and the span appears in Dynatrace under the `apm-smoke-test` service.
 

@@ -36,6 +36,6 @@ data:
   APPDYNAMICS_AGENT_ACCOUNT_NAME: "invaders202612290030322"
   APPDYNAMICS_AGENT_APPLICATION_NAME: "agent-shield"
   APPDYNAMICS_AGENT_TIER_NAME: "agent-shield-tier"
-  DYNATRACE_API_URL: ""   # must include /api/v2/otlp when enabled
+  DYNATRACE_API_URL: "https://jdq40853.live.dynatrace.com/api/v2/otlp"   # must include /api/v2/otlp when enabled
   LANGCHAIN_TRACING_V2: "false"
   DEV_MODE: "false"
