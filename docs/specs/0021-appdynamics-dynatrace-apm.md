@@ -1,8 +1,17 @@
 # 0021. AppDynamics and Dynatrace APM integration for AgentShield
 
 **Date**: 2026-12-22
-**Status**: Proposed
+**Status**: Implemented — verified end-to-end in `acjoyner-dev` on 2026-12-30 (see runbook §0a/§8)
 **Implementation (manifests):** `deploy/kubernetes/overlays/apm/` (Dynatrace OTLP collector + AppDynamics javaagent patches) with commands in `docs/runbooks/apm-appdynamics-dynatrace.md`.
+
+> **Implementation notes (2026-12-30):** AC-1 is met by baking the *full* unpacked agent
+> tree into the JVM service images (`COPY appdynamics-agent /opt/appdynamics/agent`,
+> staged by `scripts/stage-appd-agent.sh`), not by mounting a single JAR — the commonly
+> distributed 185 KB `javaagent.jar` is only the bootstrap stub. AC-3 additionally
+> required the `opentelemetry-exporter-otlp` dependency alongside
+> `micrometer-tracing-bridge-otel` (the bridge alone exports nothing) and the HTTP
+> receiver port (`:4318`, not gRPC `:4317`). One operator action remains: rotate the
+> Dynatrace platform token pasted during setup for a scoped ingest token (runbook §8).
 
 ## Summary
 

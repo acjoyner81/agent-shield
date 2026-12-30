@@ -232,7 +232,8 @@ Expected evidence: the collector log shows the export without errors, and the sp
 | Collector CrashLoopBackOff | bad collector config or missing env | `$OC logs deployment/dynatrace-otlp-collector` | `$OC get cm dynatrace-collector-config -o yaml` | config parses; `DYNATRACE_API_URL` and `DT_API_TOKEN` set |
 | Collector exports fail `401`/`403` | token invalid or missing ingest scopes | check token scopes in Dynatrace | `$OC logs deployment/dynatrace-otlp-collector \| grep -i error` | token has `openTelemetryTrace.ingest` + `metrics.ingest` |
 | No data in Dynatrace | wrong OTLP base URL (missing `/api/v2/otlp`) | check ConfigMap value | `curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Api-Token $DT_API_TOKEN" "$DYNATRACE_API_URL/v1/traces"` | URL ends with `/api/v2/otlp` |
-| OTLP accepted but spans missing | service not exporting / wrong protocol | `curl localhost:4318/v1/traces` test | check app `OTEL_EXPORTER_OTLP_ENDPOINT` | app points at `dynatrace-otlp-collector:4317` |
+| OTLP accepted but spans missing | service not exporting / wrong protocol | `curl localhost:4318/v1/traces` test | check app `MANAGEMENT_OTLP_TRACING_ENDPOINT` and that **both** `micrometer-tracing-bridge-otel` **and** `opentelemetry-exporter-otlp` are on the classpath | app points at `dynatrace-otlp-collector:4318/v1/traces` (HTTP); `:4317` is gRPC and Micrometer speaks HTTP/protobuf. Verify via collector metrics (`otelcol_receiver_accepted_spans` must rise with app traffic) |
+| Rollout stuck, `ReplicaSetCreateError … exceeded quota: count/replicasets.apps` | namespace ReplicaSet quota (30) consumed by dead RSs from repeated rollouts | `oc get rs --no-headers \| wc -l` (30 = full) | delete zero-replica RSs: `oc get rs -o json \| … spec.replicas==0 … \| xargs oc delete rs` | quota headroom restored; pending rollouts complete |
 
 ## 7. Roll back
 
@@ -242,3 +243,22 @@ oc -n $NS patch configmap agentshield-config --type merge \
 oc apply -k deploy/kubernetes/overlays/prod   # or the overlay you normally use
 $OC rollout restart deployment/gateway-java deployment/mcp-server
 ```
+
+## 8. Verified state (2026-12-30, `acjoyner-dev`)
+
+End-to-end confirmed in the UIs, not just in cluster logs:
+
+| Signal | Evidence |
+|---|---|
+| AppDynamics | `gateway-java` + `mcp-server` registered under `agent-shield` (196112) / `agent-shield-tier`; nodes visible in controller |
+| Splunk HEC | `POST https://agentshield-splunk:8088/services/collector/event` → `200`, `ssl_verify=0` against the AgentShield CA |
+| Dynatrace | Collector accepting on `:4318` and exporting with 0 failed/refused spans; services visible in Distributed Tracing/Services |
+
+Commits: `a63a91e` (agent baked into Dockerfiles), `f77b9cc` (env/CA wiring),
+`c736982` (Dynatrace instrumentation), `eabd6c4` (OTLP exporter dep + `:4318`).
+
+**Still outstanding (operator action):** rotate the `dt0s16…` platform token that was
+pasted into chat during setup for a scoped `dt0c01…` ingest token
+(`openTelemetryTrace.ingest` + `metrics.ingest`), patch `agentshield-secrets`, restart the
+collector, then revoke the old token — see §5 note. Re-verify afterwards that
+`otelcol_exporter_send_failed_spans` stays 0.
