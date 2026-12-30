@@ -58,8 +58,14 @@ spec:
               value: "--accept-license"
             - name: SPLUNK_GENERAL_TERMS
               value: "--accept-sgt-current-at-splunk-com"
+            # The splunk pod mounts agentshield-splunk-ca at /opt/splunk/ca
+            # (the wrapper reads ca.crt/ca.key from SPLUNK_CA_DIR there).
+            # /etc/agentshield/splunk-ca/ca.crt is the *consumer* path used by
+            # gateway-python/telemetry-aggregator — not valid inside this pod.
             - name: SPLUNK_HEC_CA
-              value: /etc/agentshield/splunk-ca/ca.crt
+              value: /opt/splunk/ca/ca.crt
+            - name: SPLUNK_CA_DIR
+              value: /opt/splunk/ca
           resources:
             requests:
               cpu: 500m

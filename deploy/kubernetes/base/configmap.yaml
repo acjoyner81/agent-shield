@@ -28,6 +28,14 @@ data:
   STRIPE_ENABLED: "false"
   DYNATRACE_ENABLED: "false"
   APPDYNAMICS_ENABLED: "false"
+  # AppDynamics controller identity (non-secret). The account name is the tenant
+  # from the controller host (invaders202612290030322…), NOT the EUM account name.
+  APPDYNAMICS_CONTROLLER_HOST_NAME: "invaders202612290030322.saas.appdynamics.com"
+  APPDYNAMICS_CONTROLLER_PORT: "443"
+  APPDYNAMICS_CONTROLLER_SSL_ENABLED: "true"
+  APPDYNAMICS_AGENT_ACCOUNT_NAME: "invaders202612290030322"
+  APPDYNAMICS_AGENT_APPLICATION_NAME: "agent-shield"
+  APPDYNAMICS_AGENT_TIER_NAME: "agent-shield-tier"
   DYNATRACE_API_URL: ""   # must include /api/v2/otlp when enabled
   LANGCHAIN_TRACING_V2: "false"
   DEV_MODE: "false"
