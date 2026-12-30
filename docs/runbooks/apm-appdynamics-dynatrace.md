@@ -209,7 +209,7 @@ curl -s -X POST http://localhost:4318/v1/traces \
 `dynatrace-collector.yaml` (namespace rewritten to `acjoyner-dev`), live ConfigMap
 `DYNATRACE_API_URL=https://jdq40853.live.dynatrace.com/api/v2/otlp`, `DT_API_TOKEN` in
 `agentshield-secrets`. Java services carry `micrometer-tracing-bridge-otel` and export via
-`MANAGEMENT_OTLP_TRACING_ENDPOINT=http://dynatrace-otlp-collector:4317/v1/traces` with
+`MANAGEMENT_OTLP_TRACING_ENDPOINT=http://dynatrace-otlp-collector:4318/v1/traces` (**4318** = HTTP receiver; 4317 is gRPC — Micrometer speaks HTTP/protobuf, and the bridge alone ships nothing without the `opentelemetry-exporter-otlp` dependency) with
 `MANAGEMENT_TRACING_SAMPLING_PROBABILITY=1.0` (set per-deployment). Verify: traffic →
 collector logs show no exporter errors; spans appear in Dynatrace under the service names
 (`gateway-java`, `agentshield-mcp-server`). A platform token (`dt0s16…`) was pasted into
