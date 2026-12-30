@@ -5,6 +5,84 @@ The manifests live in `deploy/kubernetes/overlays/apm/`:
 - AppDynamics javaagent patches for `gateway-java` and `mcp-server` (`gateway-java-appdynamics.yaml`, `mcp-server-appdynamics.yaml`)
 - Dynatrace OTLP collector (`dynatrace-collector.yaml`)
 
+## 0a. ⚠️ 2026-12-30 incident: why the agent never registered (read this first)
+
+The agent reported `Showing 0 of 0 Tiers` in the controller for days while every
+`-Dappdynamics.*` flag looked correct. Three stacked causes, in the order they had to be fixed:
+
+1. **Stub JAR (root cause).** The `appd-agent` ConfigMap mounted a single **185,275-byte**
+   `agent.jar`. That file is only the AppDynamics *bootstrap*; the agent runtime lives in
+   `ver<version>/lib/appagent.jar` (11 MB) plus `conf/`, `multi-release/`, and supporting
+   jars. With only the stub present, the JVM logged
+   `Couldn't find Agent classes on boot classpath` and never reached controller
+   registration — no flag tuning or traffic can compensate for missing classes.
+   **Never route the agent bundle through a ConfigMap** (1 MiB data limit; the full tree is
+   ~65 MB unpacked / ~82 MB zipped). Bake it into the image, or stage it with an
+   `initContainer` + `emptyDir` populated from a registry/artifact source. ConfigMaps are
+   for small text properties only.
+2. **Wrong account name / access key.** The local `.env` values
+   (`APPDYNAMICS_ACCOUNT_NAME=free-trial-1798554733000`, key `780e3873-…`) are the *EUM*
+   account / a stale key. The wizard-generated `conf/controller-info.xml` inside the
+   downloaded agent ZIP carries the values the SaaS controller actually expects
+   (`<account-name>invaders202612290030322</account-name>`, its own `<account-access-key>`).
+   Copy **those**, not the `.env` ones. Note the native env var for the key is
+   `APPDYNAMICS_AGENT_ACCOUNT_ACCESS_KEY` (agent) — `…_AGENT_ACCESS_KEY` alone is ignored.
+3. **Redis scaled to 0** (`statefulset/redis` at `0/0`, `agentshield-redis` service
+   selector `app=fulfillment-redis` vs pod labels `app=redis` → `<none>` endpoints).
+   gateway-java couldn't connect to Redis, so the app never finished starting and the
+   agent never got a clean registration window. Fixed by scaling the StatefulSet to 1 and
+   correcting the Service selector to `app: redis`.
+
+### What fixed it (the working setup, acjoyner-dev, 2026-12-30)
+
+Derivative images built on-cluster from the running images, agent tree baked in:
+
+```bash
+# context: unpacked AppServerAgent-1.8-26.10.0.38851 at ./agent (drop otel/ + *.asc to slim it)
+# Dockerfile (per service, FROM the existing <svc>:latest):
+#   USER 0
+#   COPY agent /opt/appdynamics/agent
+#   RUN chmod -R a+rwX /opt/appdynamics/agent   # random-UID pods must write agent logs
+#   ENTRYPOINT ["/bin/sh","-c","exec java -javaagent:/opt/appdynamics/agent/javaagent.jar \
+#     -Dappdynamics.controller.hostName=${APPDYNAMICS_CONTROLLER_HOST_NAME:-invaders202612290030322.saas.appdynamics.com} \
+#     -Dappdynamics.controller.port=${APPDYNAMICS_CONTROLLER_PORT:-443} \
+#     -Dappdynamics.controller.ssl.enabled=${APPDYNAMICS_CONTROLLER_SSL_ENABLED:-true} \
+#     -Dappdynamics.agent.accountName=${APPDYNAMICS_AGENT_ACCOUNT_NAME:-invaders202612290030322} \
+#     -Dappdynamics.agent.accountAccessKey=${APPDYNAMICS_AGENT_ACCOUNT_ACCESS_KEY:-$APPDYNAMICS_AGENT_ACCESS_KEY} \
+#     -Dappdynamics.agent.applicationName=${APPDYNAMICS_AGENT_APPLICATION_NAME:-agent-shield} \
+#     -Dappdynamics.agent.tierName=${APPDYNAMICS_AGENT_TIER_NAME:-agent-shield-tier} \
+#     -Dappdynamics.agent.nodeName=${APPDYNAMICS_AGENT_NODE_NAME:-$HOSTNAME} -jar app.jar"]
+oc -n acjoyner-dev create imagestream gateway-java-appd   # (and mcp-server-appd)
+oc -n acjoyner-dev apply -f <buildconfig>.yaml             # binary source, Docker strategy, output <svc>-appd:latest
+oc -n acjoyner-dev start-build gateway-java-appd --from-dir=<ctx> --follow --wait=true
+oc -n acjoyner-dev set image deploy/gateway-java gateway-java=<registry>/acjoyner-dev/gateway-java-appd:latest
+oc -n acjoyner-dev set env deploy/gateway-java \
+  APPDYNAMICS_CONTROLLER_HOST_NAME=invaders202612290030322.saas.appdynamics.com \
+  APPDYNAMICS_CONTROLLER_PORT=443 APPDYNAMICS_CONTROLLER_SSL_ENABLED=true \
+  APPDYNAMICS_AGENT_ACCOUNT_NAME=invaders202612290030322 \
+  APPDYNAMICS_AGENT_ACCOUNT_ACCESS_KEY=<from agent conf/controller-info.xml> \
+  APPDYNAMICS_AGENT_APPLICATION_NAME=agent-shield APPDYNAMICS_AGENT_TIER_NAME=agent-shield-tier
+# NOTE: remove any deployment-level `command: [java, -jar, app.jar, …]` — it overrides the image entrypoint.
+```
+
+Proof it worked (look for these, not just the *absence* of errors):
+
+```
+Registered app server agent with Node ID[1417718] Component ID[531346] Application ID [196112]
+Started AppDynamics Java Agent Successfully.
+```
+
+✅ **Baked into the Dockerfiles (2026-12-30, verified end-to-end):** both
+`java-services/{gateway-java,mcp-server}/Dockerfile`s now `COPY appdynamics-agent
+/opt/appdynamics/agent` (`chmod -R a+rwX`) with the shell entrypoint from above, and both
+deployments were repointed to the rebuilt `gateway-java:latest` / `mcp-server:latest`
+(OC binary builds `gateway-java-2`, `mcp-server-2` from the repo contexts) — registration
+re-verified after the switch (Nodes 1417719/1417720). The earlier `*-appd` derivative
+images/BCs are now just fallbacks. The staged `appdynamics-agent/` trees are **gitignored**
+(~65 MB each; `*.jar` already ignored) — repopulate them with
+`scripts/stage-appd-agent.sh` after a fresh clone; a missing tree fails the build loudly
+(rather than silently dropping the agent). Never commit the 82 MB ZIP.
+
 All commands are copy-paste editable. Set these first:
 
 ```bash
@@ -17,7 +95,7 @@ APM_OVERLAY=deploy/kubernetes/overlays/apm
 
 | Artifact | Where it goes | Notes |
 |---|---|---|
-| AppDynamics Java Agent (`appdynamics-agent.jar`) | inside the `gateway-java` / `mcp-server` image at `/opt/appdynamics/javaagent.jar` | download from the AppDynamics controller UI (or the agent zip); add `COPY appdynamics-agent.jar /opt/appdynamics/` to the Dockerfile |
+| AppDynamics Java Agent (full tree, ~65 MB unpacked) | inside the image at `/opt/appdynamics/agent/` (bootstrap `javaagent.jar` + `ver<version>/lib/appagent.jar` + `conf/`) | unpack `AppServerAgent-*.zip` and `COPY agent /opt/appdynamics/agent`. **A lone 185 KB `javaagent.jar` is a stub and will not register** — see §0a |
 | AppDynamics access key | Secret `agentshield-secrets`, key `APPDYNAMICS_AGENT_ACCESS_KEY` | controller UI → Administration → Agent Keys |
 | Dynatrace environment URL | ConfigMap `agentshield-config`, key `DYNATRACE_API_URL` | must be the OTLP base, e.g. `https://<env>.live.dynatrace.com/api/v2/otlp` |
 | Dynatrace API token | Secret `agentshield-secrets`, key `DT_API_TOKEN` | needs `openTelemetryTrace.ingest` + `metrics.ingest` scopes |
@@ -95,12 +173,16 @@ $OC exec $POD -- sh -c 'ps -ef | grep -i javaagent | grep -v grep'
 # the env vars are visible
 $OC exec $POD -- env | grep -E "JAVA_TOOL_OPTIONS|APPDYNAMICS"
 
-# agent logs
-$OC logs $POD | grep -i appdynamics | head -20
-$OC exec $POD -- sh -c 'ls /opt/appdynamics/ && tail -50 /opt/appdynamics/logs/* 2>/dev/null | head -50'
+# agent logs — require the positive registration line, absence of errors is not proof
+$OC logs $POD | grep -iE "Registered app server agent|Started AppDynamics|Couldn't find Agent classes"
+$OC exec $POD -- sh -c 'ls -lh /opt/appdynamics/agent/javaagent.jar /opt/appdynamics/agent/ver*/lib/appagent.jar'
 ```
 
-Expected evidence: agent startup lines in the logs, no `Could not connect to controller`, and the tier/node appears in the AppDynamics controller UI within a couple of minutes.
+Expected evidence: `Registered app server agent with Node ID[…] … Application ID […]` and
+`Started AppDynamics Java Agent Successfully.`, no `Couldn't find Agent classes on boot classpath`,
+and the tier/node appears in the AppDynamics controller UI within a couple of minutes.
+In the baked-image entrypoint the flags above are supplied by the shell entrypoint + env vars,
+not `JAVA_TOOL_OPTIONS` — don't apply both (double `-javaagent` load).
 
 ## 5. Dynatrace commands (OTLP collector)
 
@@ -132,7 +214,9 @@ Expected evidence: the collector log shows the export without errors, and the sp
 | `JAVA_TOOL_OPTIONS` not set in pod | overlay not applied or patch target mismatch | `$OC exec $POD -- env \| grep JAVA_TOOL` | `oc get deploy gateway-java -o yaml \| grep -A3 JAVA_TOOL` | env present; if not, re-apply `oc apply -k $APM_OVERLAY` |
 | Agent log: `Could not connect to controller` | wrong controller host/port/account or network | `$OC logs $POD \| grep -i appdynamics` | `$OC exec $POD -- env \| grep APPDYNAMICS`; `$OC exec $POD -- curl -sS -o /dev/null -w '%{http_code}' https://<controller>:` | `200`/`302` from controller; fix host/port/SSL |
 | Agent log: `Invalid access key` / `401` | bad/rotated access key | check the Secret key exists | `$OC get secret agentshield-secrets -o jsonpath='{.data.APPDYNAMICS_AGENT_ACCESS_KEY}' \| base64 -d \| wc -c` | key present; re-create Secret with the controller UI key |
-| No tier/node in controller UI | agent never started or app name mismatch | `$OC logs $POD \| head -50` | check `/opt/appdynamics/logs/` | tier `gateway-java` appears in the UI |
+| No tier/node in controller UI | agent never started or app name mismatch | `$OC logs $POD \| head -50` | check `/opt/appdynamics/logs/` | tier `agent-shield-tier` appears in the UI |
+| `Couldn't find Agent classes on boot classpath`, JAR ≈185 KB | **stub agent** mounted via ConfigMap instead of the full tree (§0a) | `$OC exec $POD -- ls -lh /opt/appdynamics/agent/ver*/lib/appagent.jar` | rebuild image with unpacked agent at `/opt/appdynamics/agent`, `chmod -R a+rwX` | `appagent.jar` ≈11 MB present; registration line in logs |
+| App can't start / Redis connection refused, telemetry emit failing | Redis StatefulSet scaled to 0 or Service selector ≠ pod labels | `$OC get endpoints agentshield-redis`; `$OC get statefulset redis` | `oc scale statefulset/redis --replicas=1`; fix Service selector to `app: redis` | endpoints populated, app health `UP`, agent registers |
 | Collector CrashLoopBackOff | bad collector config or missing env | `$OC logs deployment/dynatrace-otlp-collector` | `$OC get cm dynatrace-collector-config -o yaml` | config parses; `DYNATRACE_API_URL` and `DT_API_TOKEN` set |
 | Collector exports fail `401`/`403` | token invalid or missing ingest scopes | check token scopes in Dynatrace | `$OC logs deployment/dynatrace-otlp-collector \| grep -i error` | token has `openTelemetryTrace.ingest` + `metrics.ingest` |
 | No data in Dynatrace | wrong OTLP base URL (missing `/api/v2/otlp`) | check ConfigMap value | `curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Api-Token $DT_API_TOKEN" "$DYNATRACE_API_URL/v1/traces"` | URL ends with `/api/v2/otlp` |

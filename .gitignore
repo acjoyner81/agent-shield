@@ -79,3 +79,7 @@ tripwire/tw.pol
 tripwire/*.key
 tripwire-data/
 tripwire-keys/
+
+# AppDynamics agent tree staged by scripts/stage-appd-agent.sh (never commit)
+java-services/gateway-java/appdynamics-agent/
+java-services/mcp-server/appdynamics-agent/
