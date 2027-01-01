@@ -5,6 +5,7 @@ resources:
   - configmap.yaml
   - secret.yaml
   - redis.yaml
+  - postgres.yaml
   - gateway-python.yaml
   - gateway-java.yaml
   - mcp-server.yaml

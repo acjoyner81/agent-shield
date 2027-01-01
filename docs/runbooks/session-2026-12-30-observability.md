@@ -136,9 +136,15 @@ sources (SDKMAN/Temurin tarball) inside the sandbox.
    revoke the old platform token. Re-check `send_failed_spans` stays 0.
 2. **`resilient-fulfillment-service`** — decide: bring up (its Postgres now
    runs) or leave as an parked sample app.
-3. **gateway-python DB endpoints** — health is fine without Postgres;
+3. **gateway-python DB endpoints** — ~~health is fine without Postgres;
    DB-backed routes need the `agentshield-postgres` service that doesn't
-   exist in-cluster yet (only `fulfillment-postgres` does).
+   exist in-cluster yet (only `fulfillment-postgres` does).~~ **Resolved:**
+   `agentshield-postgres` deployed (`deploy/kubernetes/base/postgres.yaml`,
+   StatefulSet + headless Service, `POSTGRES_PASSWORD` added to
+   `agentshield-secrets`); verified DNS + TCP + auth from both the postgres
+   pod (`select 1` → `1|agentshield|agentshield`) and a running
+   gateway-python pod (`DATABASE_URL` host resolves, TCP 5432 connects,
+   `/health` 200).
 4. **Push** branch `free-models` (5 commits this session) / open PR when ready.
 
 ## 7. Commits this session (branch `free-models`)

@@ -110,7 +110,11 @@ the others. Components in `acjoyner-dev`:
 - **telemetry-aggregator** — drains the Redis telemetry stream and ships to
   Splunk HEC (`agentshield-splunk:8088`, AgentShield CA, verified).
 - **Data plane:** `agentshield-redis` (rate-limit cache + telemetry stream),
-  Splunk (own StatefulSet, direct-boot under restricted SCC), Tripwire FIM.
+  `agentshield-postgres` (PostgreSQL 15, `agentshield` DB — the target of
+  gateway-python's `DATABASE_URL` for LiteLLM spend/admin features; deployed
+  from `deploy/kubernetes/base/postgres.yaml`, distinct from Fulfillment's
+  own `fulfillment-postgres`), Splunk (own StatefulSet, direct-boot under
+  restricted SCC), Tripwire FIM.
 
 ## 4. How they work together — today vs design
 
