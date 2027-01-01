@@ -12,11 +12,11 @@ coupling between them yet** (see §4 for exactly what is and isn't connected).
 
 ```mermaid
 flowchart TB
-  subgraph OpenShift acjoyner-dev
+  subgraph OC["OpenShift acjoyner-dev"]
     subgraph AgentShield
-      P[portal :8080 route] --> GJ[gateway-java :8080<br/>Auth0 JWT · routing · edge telemetry]
-      GJ -->|/api/v1/**, /v1/chat/**| GP[gateway-python :8000<br/>LLM gateway · limits/budgets]
-      GJ -->|/mcp/**| MCP[mcp-server :8081<br/>Spring AI MCP tools]
+      P[portal :8080 route<br/>nginx: /api/python/ + catch-all /api/ → GP; /api/java/ → GJ] --> GJ[gateway-java :8080<br/>no external route · Auth0 JWT · routing · edge telemetry]
+      GJ -->|"/api/v1/**, /v1/chat/**"| GP[gateway-python :8000<br/>LLM gateway · limits/budgets]
+      GJ -->|"/mcp/**"| MCP[mcp-server :8081<br/>Spring AI MCP tools]
       GJ -. edge telemetry .-> AR[(agentshield-redis)]
       TA[telemetry-aggregator] -->|HEC :8088, CA-verified| SP[(Splunk)]
       GJ -. AppD agent .-> APPD[AppDynamics SaaS]
@@ -84,16 +84,29 @@ cross-service health checks and STAR triage).
 The only system of the three whose job is to be *in front of and underneath*
 the others. Components in `acjoyner-dev`:
 
-- **portal :8080** (public route) — Angular console: usage, keys/RBAC, load-test
-  (`/admin`, Auth0 `admin:load_test`).
-- **gateway-java :8080** — Spring Cloud Gateway: Auth0 JWT validation
-  (audience/issuer), routing (`/api/v1/**` + `/v1/chat/**` → gateway-python,
-  `/mcp/**` → mcp-server, `/` → portal), edge telemetry to Redis, downstream
-  failure classification (502/504). AppDynamics full agent attached.
+- **portal :8080** (the only public AgentShield route) — Angular console:
+  usage, keys/RBAC, load-test (`/admin`, Auth0 `admin:load_test`). Its nginx
+  (`portal-frontend/nginx.conf`) reverse-proxies: `/api/java/` → gateway-java,
+  `/api/python/` **and the catch-all `/api/`** → gateway-python (Authorization
+  header passed through). So most browser API traffic reaches gateway-python
+  *without* traversing gateway-java; only `/api/java/` (and in-cluster calls
+  to the gateway-java Service) hit the Java edge.
+- **gateway-java :8080** (**no external route** — reachable via portal's
+  `/api/java/` proxy and in-cluster) — Spring Cloud Gateway: Auth0 JWT
+  validation (audience/issuer), routing (`/api/v1/**` + `/v1/chat/**` →
+  gateway-python, `/mcp/**` → mcp-server, `/` → portal-frontend), edge
+  telemetry to Redis, downstream failure classification (502/504).
+  AppDynamics full agent attached.
 - **gateway-python :8000** — FastAPI LLM gateway: tenant rate limits, budgets,
-  caching, audit/token-usage events → Redis telemetry stream.
+  caching, audit/token-usage events → Redis telemetry stream. Also has a
+  **direct external route** (`gateway-python-…`) — for testing/load-testing;
+  production browser traffic arrives via the portal proxies above, and
+  direct-route calls bypass gateway-java's edge Auth0 check (python enforces
+  its own auth).
 - **mcp-server :8081** — Spring AI MCP server; tools include a **Splunk log
   query tool** (SPL in, events out) and a compliance firewall-rule validator.
+  Like gateway-java, it carries the AppDynamics agent and Micrometer OTLP
+  tracing (both JVM services are instrumented today).
 - **telemetry-aggregator** — drains the Redis telemetry stream and ships to
   Splunk HEC (`agentshield-splunk:8088`, AgentShield CA, verified).
 - **Data plane:** `agentshield-redis` (rate-limit cache + telemetry stream),
@@ -142,16 +155,16 @@ the others. Components in `acjoyner-dev`:
 |---|---|---|---|
 | Logs | Loki-style file logs (local) | Logback → own Splunk (local) / file path (cluster) | Redis stream → aggregator → shared Splunk HEC |
 | Metrics | Prometheus + Grafana (compose) | `/actuator/prometheus` (Dynatrace ActiveGate) | Prometheus endpoint; DT via OTLP collector |
-| Traces/APM | — | Dynatrace via metrics scraping | AppDynamics agent + Micrometer OTLP → Dynatrace (`jdq40853`) |
+| Traces/APM | — | Dynatrace via metrics scraping | AppDynamics agent + Micrometer OTLP → Dynatrace (`jdq40853`)<br>• *mcp-server and gateway-java share this JVM + OTLP pattern* |
 
 ## 6. Ports & routes (cluster)
 
-| App | Service | Port | External route |
-|---|---|---|---|
-| AgentShield | portal | 8080 | `portal-acjoyner-dev.apps.rm2.thpm.p1.openshiftapps.com` |
-| AgentShield | gateway-java | 8080 | (via portal/gateway routes) |
-| AgentShield | gateway-python | 8000 | `gateway-python-…` |
-| AgentShield | mcp-server | 8081 | (via gateway `/mcp/**`) |
-| AgentShield | agentshield-splunk | 8000 web / 8088 HEC | `splunk-web-…` |
-| Fulfillment | resilient-fulfillment-service | 8080 | `resilient-fulfillment-service-…` |
-| NexaBank | — | — | not deployed; compose ports in §1 |
+| App | Service | Port | External route | Notes |
+|---|---|---|---|---|
+| AgentShield | portal | 8080 | `portal-acjoyner-dev.apps.rm2.thpm.p1.openshiftapps.com` | Public Angular console |
+| AgentShield | gateway-java | 8080 | — | **No external route**; reachable via portal's `/api/java/` proxy and in-cluster calls |
+| AgentShield | gateway-python | 8000 | `gateway-python-acjoyner-dev.apps.rm2.thpm.p1.openshiftapps.com` | Direct route for testing/load-testing; production traffic arrives via portal proxies |
+| AgentShield | mcp-server | 8081 | — | **No external route**; reachable via gateway-java `/mcp/**` proxy |
+| AgentShield | agentshield-splunk | 8000 web / 8088 HEC | `splunk-web-acjoyner-dev.apps.rm2.thpm.p1.openshiftapps.com` | Shared HEC target (CA-verified) |
+| Fulfillment | resilient-fulfillment-service | 8080 | `resilient-fulfillment-service-acjoyner-dev.apps.rm2.thpm.p1.openshiftapps.com` | Currently parked at 0/0 replicas |
+| NexaBank | — | — | — | Not deployed to OpenShift; compose-local only (§1) |
