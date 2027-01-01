@@ -57,7 +57,7 @@ Java 17 / Spring Boot 3.3.4, Angular UI :4200):
 exists there) — it runs via its own `docker-compose.yml`. It is the intended
 "production domain" the other two systems demonstrate capabilities for.
 
-## 2. ResilientFulfillment — orders & resilience showcase *(deployed, parked at 0 replicas)*
+## 2. ResilientFulfillment — orders & resilience showcase *(deployed, running 2/2)*
 
 Spring Boot 3 service (`~/Documents/Projects/ResilientFulfillmentService`)
 whose README frames it as part of the NexaBank ecosystem: order fulfillment
@@ -71,13 +71,16 @@ cross-service health checks and STAR triage).
   one-click normal/failure/latency scenarios.
 - **Resilience4j** circuit breaker + bulkhead in front of downstream calls;
   fallback paths emit `FALLBACK_PROCESSING` log events.
-- **Cluster today:** image + route exist in `acjoyner-dev`; data plane is its
-  own — `fulfillment-postgres` (`fulfillmentdb`, now 1/1) and
-  `fulfillment-redis` (1/1), its own ConfigMap/Secret
+- **Cluster today:** running in `acjoyner-dev` at **2/2 replicas** (HPA
+  min=max=2, CPU 70% / memory 80%); data plane is its own —
+  `fulfillment-postgres` (`fulfillmentdb`, 1/1) and `fulfillment-redis` (1/1),
+  its own ConfigMap/Secret
   (`DB_URL=jdbc:postgresql://fulfillment-postgres:5432/fulfillmentdb`,
-  `REDIS_HOST=fulfillment-redis`). Deployment currently scaled to **0** —
-  parked, not broken. Locally it runs with its own Postgres/Redis/**Splunk**
-  compose stack (file-monitor ingestion of its Logback logs).
+  `REDIS_HOST=fulfillment-redis`). Verified: `/actuator/health` UP (db +
+  redis), `/api/v1/orders` returns persisted orders,
+  `/actuator/prometheus` emits JVM/HTTP metrics. Locally it runs with its
+  own Postgres/Redis/**Splunk** compose stack (file-monitor ingestion of
+  its Logback logs).
 
 ## 3. AgentShield — AI gateway, identity, MCP tools, telemetry platform *(deployed, the hub)*
 
@@ -133,7 +136,7 @@ the others. Components in `acjoyner-dev`:
   its own python/MCP/portal backends; Fulfillment and NexaBank services do
   not call AgentShield (or each other) in the cluster today.
 - NexaBank is **not deployed** to OpenShift yet (compose-local only).
-- Fulfillment is parked at 0 replicas; its logs don't yet ship to the shared
+- Fulfillment is running (2/2); its logs don't yet ship to the shared
   Splunk in-cluster.
 
 ### Natural integration points (proposed, in dependency order)
@@ -170,5 +173,5 @@ the others. Components in `acjoyner-dev`:
 | AgentShield | gateway-python | 8000 | `gateway-python-acjoyner-dev.apps.rm2.thpm.p1.openshiftapps.com` | Direct route for testing/load-testing; production traffic arrives via portal proxies |
 | AgentShield | mcp-server | 8081 | — | **No external route**; reachable via gateway-java `/mcp/**` proxy |
 | AgentShield | agentshield-splunk | 8000 web / 8088 HEC | `splunk-web-acjoyner-dev.apps.rm2.thpm.p1.openshiftapps.com` | Shared HEC target (CA-verified) |
-| Fulfillment | resilient-fulfillment-service | 8080 | `resilient-fulfillment-service-acjoyner-dev.apps.rm2.thpm.p1.openshiftapps.com` | Currently parked at 0/0 replicas |
+| Fulfillment | resilient-fulfillment-service | 8080 | `resilient-fulfillment-service-acjoyner-dev.apps.rm2.thpm.p1.openshiftapps.com` | Running 2/2 (HPA min=max=2) |
 | NexaBank | — | — | — | Not deployed to OpenShift; compose-local only (§1) |

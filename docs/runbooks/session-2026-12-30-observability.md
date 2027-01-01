@@ -134,8 +134,12 @@ sources (SDKMAN/Temurin tarball) inside the sandbox.
    scoped access token (`dt0c01…`, `openTelemetryTrace.ingest` +
    `metrics.ingest`), patch `agentshield-secrets`, restart the collector,
    revoke the old platform token. Re-check `send_failed_spans` stays 0.
-2. **`resilient-fulfillment-service`** — decide: bring up (its Postgres now
-   runs) or leave as an parked sample app.
+2. **`resilient-fulfillment-service`** — ~~decide: bring up (its Postgres now
+   runs) or leave as an parked sample app.~~ **Resolved — brought up:**
+   scaled `fulfillment-postgres` + `fulfillment-redis` to 1 and the service
+   (HPA min=max=2) to 2/2 Ready. Verified `/actuator/health` UP (PostgreSQL
+   + Redis 7.4.12), `/api/v1/orders` returns persisted orders,
+   `/actuator/prometheus` emitting metrics.
 3. **gateway-python DB endpoints** — ~~health is fine without Postgres;
    DB-backed routes need the `agentshield-postgres` service that doesn't
    exist in-cluster yet (only `fulfillment-postgres` does).~~ **Resolved:**
